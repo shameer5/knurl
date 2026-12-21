@@ -33,4 +33,4 @@ Anything that touches the password or the lock screen goes through [SECURITY.md]
 
 ## Pull requests
 
-Keep one pull request to one change. Say what you tried by hand and on which Mac, since the automated checks cannot feel a trackpad. Run `./Scripts/test.sh` and `--selftest --quiet` before you open it.
+Keep one pull request to one change. Say what you tried by hand and on which Mac, since the automated checks cannot feel a trackpad. Run `./Scripts/test.sh` and `--selftest --quiet` before you open it. GitHub then runs the unit tests and builds the release app on a macOS 26 runner; it does not run the self-test.

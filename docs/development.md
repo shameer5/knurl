@@ -21,6 +21,7 @@ The scripts can be run from any directory. Start the app with `open dist/Knurl.a
 - The release build fails if the binary contains any of the developer tools.
 - The icon is drawn in code. `swift Scripts/make-icon.swift` rewrites `Resources/AppIcon.icns`.
 - `swift test` on its own cannot find Swift Testing when only the Command Line Tools are installed. `Scripts/test.sh` points it at the copy inside them.
+- The same tests, and the release build with its check for developer tools, run on GitHub for every push and pull request that touches code: `.github/workflows/tests.yml`, on a macOS 26 runner.
 
 ## Developer tools
 
