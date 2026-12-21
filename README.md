@@ -24,6 +24,7 @@
   <img alt="Swift 5.10" src="https://img.shields.io/badge/Swift-5.10-C2570A?labelColor=1c1c1e&logo=swift&logoColor=white">
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-C2570A?labelColor=1c1c1e">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-C2570A?labelColor=1c1c1e"></a>
+  <a href="https://github.com/shameer5/knurl/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/shameer5/knurl/tests.yml?branch=main&label=tests&labelColor=1c1c1e"></a>
 </p>
 
 <p align="center">
