@@ -7,7 +7,7 @@ Bug reports, measurements from other Macs and small fixes are all welcome. Knurl
 Open an issue with the bug form. The things that make a report useful:
 
 - The Mac model, the macOS version and the Knurl version (Settings, General).
-- What you did, what you expected and what happened instead. The [glossary](docs/glossary.md) has names for the places and gestures, which saves a round of questions.
+- What you did, what you expected and what happened instead.
 - For a gesture that misfired or was missed: a diagnostic report from the dev build. In its debug console, Status, "Copy diagnostic report" copies a text report and saves the last minute or so of touches to a file in `~/Library/Logs/Knurl`. Read both before you post them. They hold no password and nothing you typed, but the report lists your Knurl settings, which name the apps and shortcuts your corners use.
 
 Anything that touches the password or the lock screen goes through [SECURITY.md](SECURITY.md), not a public issue.
@@ -19,7 +19,7 @@ Anything that touches the password or the lock screen goes through [SECURITY.md]
 ./Scripts/build-app.sh --dev   # dist/Knurl Dev.app, with the debug console
 ```
 
-[Development](docs/development.md) has the rest: the developer tools, signing, and how the pictures in the README are made. [CONTEXT.md](CONTEXT.md) says which folder a change belongs in.
+[Development](docs/development.md) has the rest: the developer tools, signing, and how the pictures in the README are made.
 
 ## Changing things
 

@@ -147,7 +147,8 @@ public struct Knock: Equatable, Sendable {
     }
 }
 
-/// Every number here was measured on a MacBook Air lying on a desk; `docs/glossary.md` says how.
+/// Every number here was measured on a MacBook Air lying on a desk. The note "What the motion sensor says" in
+/// `Sources/Knurl/Dev/Glossary.swift` says how.
 public struct KnockConfig: Equatable, Sendable {
     /// Samples a second.
     public var sampleRate = 800.0

@@ -6,8 +6,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         // Pure gesture logic: no AppKit, fully testable with synthetic touches.
-        .target(name: "KnurlCore", exclude: ["CONTEXT.md"]),
-        .executableTarget(name: "Knurl", dependencies: ["KnurlCore"], exclude: ["CONTEXT.md"]),
+        .target(name: "KnurlCore"),
+        .executableTarget(name: "Knurl", dependencies: ["KnurlCore"]),
         .testTarget(name: "KnurlCoreTests", dependencies: ["KnurlCore"]),
     ],
     swiftLanguageVersions: [.v5]

@@ -12,8 +12,7 @@ import SwiftUI
 /// compare, at the ends of both sliders and with an edge wider than its corner; `pad-muted-use` has them in use,
 /// small and large, with zones off and with one marked; `pad-muted-detail` has each muted style at twice the width,
 /// at the smallest sizes and at large ones. `pad-pick`, `pad-pick-levels` and `pad-pick-detail` have only the four
-/// taken further: at rest, with a slide at three levels, and at twice the width. `readme-styles` is the sheet the
-/// README shows, which `Scripts/readme-images.py` trims.
+/// taken further: at rest, with a slide at three levels, and at twice the width.
 enum PadStyleSheet {
     /// The drawing's width in Settings, and the room left around it for its shadow.
     private static let padWidth: CGFloat = 292, margin: CGFloat = 24
@@ -165,13 +164,7 @@ enum PadStyleSheet {
         let rest = [allOn.sized(edge: 4, corner: 8), defaults, allOn.sized(edge: 14, corner: 25), off]
         let levels = [level(0.1), level(0.5), level(1), marking]
         let close = [allOn.sized(edge: 4, corner: 8), level(0.6)]
-        // For the README: eight of the styles in use, the one the app draws last.
-        var use = level(0.6)
-        use.title = "in use"
-        let gallery: [[PadStyle]] = [[.classic, .ring, .buttons, .fan], [.bezel, .tabs, .knurl, .glow]]
         return [
-            sheet("readme-styles", columns: gallery[0].map { _ in "" },
-                  rows: gallery.map { row in ("", row.map { ($0, use) }) }),
             sheet("pad-pick", columns: rest.map(\.title),
                   rows: picked.map { style in (style.rawValue, rest.map { (style, $0) }) }),
             sheet("pad-pick-levels", columns: levels.map(\.title),

@@ -42,7 +42,7 @@ MotionSensor --> MotionPairer --> KnockDetector --> PalmTapRecognizer     KnurlC
 
 `MotionSensor` opens the two sensors as HID devices and asks their driver for a report every 1.25 ms. `MotionPairer` lines the two streams up by a stamp both carry. `KnockDetector` finds knocks: a jump in acceleration within 5 ms that stands above the background and above the ringing of the knock before. `PalmTapRecognizer` counts them: two in a row are a double tap, three a triple tap.
 
-Every number in them was measured. The [glossary](glossary.md#what-the-motion-sensor-says) has the measurements under "What the motion sensor says".
+Every number in them was measured, on one MacBook Air (13-inch, M4) lying on a desk. The record is the note "What the motion sensor says" in [`Glossary.swift`](../Sources/Knurl/Dev/Glossary.swift), which the dev build prints with `--glossary`.
 
 ## Smaller pieces
 

@@ -86,10 +86,6 @@ def main():
             for shot, name in SCREENS.items():
                 card(render(renders / f"{shot}-{mode}.png"), dark).save(OUT / f"{name}-{mode}.png", optimize=True)
 
-            # The sheet has an empty label column and header row; trim them to the margin the other sides have.
-            sheet = render(renders / f"readme-styles-{mode}.png")
-            card(sheet.crop((160, 24, sheet.width, sheet.height)), dark).save(OUT / f"styles-{mode}.png", optimize=True)
-
     for path in sorted(OUT.iterdir()):
         print(f"{path.stat().st_size // 1024:5d} KB  {path.relative_to(ROOT)}")
 

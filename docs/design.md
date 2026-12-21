@@ -10,53 +10,13 @@ The interface is built from the system's own controls, so it follows the Mac it 
 - **Settings** is a grouped form of pop-up menus, sliders and switches beside a live drawing of the trackpad. Clicking an edge or a corner on the drawing opens a menu of what it can do.
 - **On macOS 14 and 15** a blur and the bordered buttons stand in for the glass. The pictures in this repository are drawn off screen, where there is no glass either, so they show that plain form. The app itself has not been run on those systems.
 
-## Drawing the zones
+## The trackpad drawing
 
-The drawing has to show eight zones, four edges and four corners, at whatever sizes the settings give them, without looking like a diagram. Fifteen ways of drawing them were tried. All fifteen are still in `Sources/Knurl/UI/PadStyle.swift`, and the dev build draws any of them with `--pad-style <name>`. Eight are pictured: `classic`, `ring`, `buttons` and `fan` in the top row, `bezel`, `tabs`, `knurl` and `glow` below.
+The drawing has to show eight zones, four edges and four corners, at whatever sizes the settings give them, without looking like a diagram. So it adds no shapes to the pad: the rim itself lights up. A zone is light from the rim, as far in as the zone reaches. While a strip is slid, its brightness and its reach are the level: dim and close to the rim at nothing, bright and wide at everything. In Settings a zone that is switched off shows as a dashed outline.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/styles-dark.png">
-    <img src="images/styles-light.png" width="820" alt="Eight of the styles, each with a finger on the right edge at 60 %: classic, ring, buttons and fan in solid orange, then bezel, tabs, knurl and glow in grey with one lit zone">
-  </picture>
-</p>
+The price is that the level is read from brightness alone, which is coarse, so the meter on screen carries the number.
 
-### First round: pieces
-
-Seven styles in which every zone is a solid piece in the accent colour, set inside the pad.
-
-| Style | What it draws |
-|---|---|
-| `classic` | Square patches and straight strips. What shipped first. |
-| `ring` | One band around the rim, cut by even gaps into corner elbows and edge strips. |
-| `buttons` | Round corner buttons. The strips' ends curve around them. |
-| `mitred` | Corner pads with slanted shoulders, and strips cut on the same slant. |
-| `organic` | Corner pads with S-curved shoulders, which the strips' ends follow. |
-| `capsule` | Control Centre's parts: capsule sliders with the glyph at the low end, round toggles in the corners. |
-| `fan` | Quarter-round corner pieces. The strips' ends are arcs about the same centre. |
-
-They read well at the default sizes and grew heavy as soon as an edge or a corner was made large: a 20 mm edge is a slab of orange.
-
-### Second round: muted
-
-Eight styles in which a zone is part of the trackpad's own outline. Its solid part keeps one thickness at every size, so nothing grows heavy. At rest everything is grey, and the accent appears only on the zone a finger is on or the one that is marked.
-
-| Style | What it draws |
-|---|---|
-| `rim` | The pad's own rim line swells along each zone and thins out between zones. |
-| `bezel` | One thin band around the pad, cut by small gaps into corner elbows and edge strips. |
-| `tabs` | The pad's outline grows a low ear outward where each zone is. Inside the pad there are only the symbols. |
-| `tray` | Each zone is a shallow tray pressed into the pad, drawn at its true size with a hairline wall. |
-| `knurl` | Fine ridges across the rim along each edge, which fill with the accent like a gauge. Corners are solid arcs. |
-| `glow` | No shapes, only a faint light from the rim. While a strip is slid, the light is the gauge. |
-| `bezel-knurl` | The bezel's band cut into even teeth, around the corners too. Teeth fill with the accent to the level. |
-| `glow-knurl` | Fine ridges all the way round, with glow's light behind them. |
-
-### What the app draws
-
-`glow`. A zone is light from the rim, as far in as the zone reaches. While a strip is slid, its brightness and its reach are the level: dim and close to the rim at nothing, bright and wide at everything. In Settings a zone that is switched off shows as a dashed outline.
-
-It adds no shapes to the pad: the rim itself lights up. The price is that the level is read from brightness alone, which is coarse, so the meter on screen carries the number.
+In the source this style is `glow`. `Sources/Knurl/UI/PadStyle.swift` also holds fourteen others that were tried, and the dev build draws any of them with `--pad-style <name>`.
 
 ### Where an icon sits
 

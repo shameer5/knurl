@@ -10,7 +10,7 @@ body:
     id: what
     attributes:
       label: What happened
-      description: What you did, what you expected, and what happened instead. The words in docs/glossary.md help.
+      description: What you did, what you expected, and what happened instead.
     validations:
       required: true
   - type: dropdown

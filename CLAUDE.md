@@ -2,7 +2,7 @@
 
 A macOS menu-bar app. The edges of a MacBook trackpad are sliders, its corners are buttons, and taps on the case beside the trackpad run actions. A Swift package with no dependencies, built with the Xcode Command Line Tools alone. There is no Xcode project.
 
-This file is always loaded and says where you are. [CONTEXT.md](CONTEXT.md) says where to go for a task. The `CONTEXT.md` inside a folder says what to do there. Read the ones the task needs and no others.
+[docs/development.md](docs/development.md) has the developer tools and the release steps. [docs/how-it-works.md](docs/how-it-works.md) has every rule the recognizers follow. Read what the task needs and no more.
 
 ## Layout
 
@@ -34,5 +34,5 @@ swift build                    # debug build, developer tools included
 - No dependencies. No network code.
 - A check never locks the screen, sends media keys, runs a real shortcut, toggles the real microphone, or keeps motion sensor samples.
 - Opening Knurl asks every other copy to quit. Beside a copy somebody is using, run only `--snapshot`, `--glossary` and `--selftest --quiet`.
-- Use the words in `docs/glossary.md`. It is generated: edit `Sources/Knurl/Dev/Glossary.swift`, then write it out again with `--glossary`.
+- Use the project's own words for things. They are in `Sources/Knurl/Dev/Glossary.swift`, and the dev build prints them as a page with `--glossary`.
 - Thresholds were measured. Change one only with a measurement, and say which Mac it came from.

@@ -2,7 +2,7 @@
 
 Knurl is a Swift package with no dependencies. The Xcode Command Line Tools (`xcode-select --install`) with Swift 5.10 or newer are enough: there is no Xcode project, and Xcode itself is not needed.
 
-Where things live, and what to read before changing them, is in [CONTEXT.md](../CONTEXT.md) at the top of the repository and in the `CONTEXT.md` of each folder.
+`Sources/KnurlCore` decides what a touch or a knock means. It is pure Swift on Foundation alone, so it is tested with made-up input and no trackpad. `Sources/Knurl` is everything that touches the Mac: `Input/` reads the trackpad and the motion sensor, `System/` changes levels and runs actions, `UI/` holds the windows and the trackpad drawing, `App/` ties them together, and `Dev/` holds the developer tools. Private frameworks are reached only through `System/Dynamic.swift`, by symbol name, so a missing symbol switches one feature off and nothing else.
 
 ## Build and run
 
@@ -36,8 +36,8 @@ These exist only in dev builds. They are compiled behind `#if DEBUG`, live in `S
 - **Motion probe.** `--motion <seconds>` switches the motion sensor on and prints its rate, gaps, noise, processor cost, every knock and every tap. `--csv <file>` also saves the raw samples, `--motion --replay <file>` runs a saved file through the detector, and `--passive` listens without switching the sensor on, which is how to tell whether something else has it on.
 - **Tap journal.** Every tap, and every run of two or more knocks that was turned down, gets a line in `~/Library/Logs/Knurl/palm-taps-journal.txt`: the time, the strengths and the reason. No samples, and no single knocks, which would be a record of every key press. It is what the tap rules get tuned on. Delete it whenever you like.
 - **Overlay journal.** Each time the level meter or a toast shows, Knurl writes down whether macOS said it could be seen: a line in `~/Library/Logs/Knurl/overlay-journal.txt`, with nothing about what was on the screen. It exists because of a macOS habit that made the overlay vanish over full-screen apps: when a full-screen space closes while the overlay's window is hidden, the window is left on one space and never returns to the spaces that were already there. Knurl checks for that each time it shows the overlay and makes a new window on the spot. `--selftest --overlay` does the whole thing for real: it shows a toast, puts two windows of its own into full screen, closes one, and checks that the toast still shows over the other. It takes about fifteen seconds and switches spaces, so run it when you are not in the middle of something.
-- **Trying a look.** `--glass-pad` puts the trackpad drawing on Liquid Glass. The app draws the trackpad's zones as `glow`; `--pad-style <name>` draws them in one of the fourteen other styles that were tried, and `--snapshot <folder> pad-` renders them side by side. [Design](design.md) names them.
-- **Glossary.** `--glossary` prints the project's vocabulary as Markdown. [glossary.md](glossary.md) is a copy of it.
+- **Trying a look.** `--glass-pad` puts the trackpad drawing on Liquid Glass. The app draws the trackpad's zones as `glow`; `--pad-style <name>` draws them in one of the fourteen other styles that were tried, and `--snapshot <folder> pad-` renders them side by side.
+- **Glossary.** The project's vocabulary, and the measurements behind the rules for taps, are in `Sources/Knurl/Dev/Glossary.swift`. The debug console shows them, and `--glossary` prints them as Markdown.
 - **One thing at a time.** `--show settings`, `tour`, `fit`, `taps`, `console` or `meter` starts the app with only that on screen, for looking at a design change. `fit` is the tour opened at its hand-fitting page, `taps` at its page for taps beside the trackpad.
 
 ```sh
@@ -49,7 +49,7 @@ DEV="dist/Knurl Dev.app/Contents/MacOS/Knurl"
 "$DEV" --snapshot /tmp/knurl-shots hud    # optional name prefixes; --light or --both for appearance
 "$DEV" --listen 60                        # dry run on real touches; saves them for --replay
 "$DEV" --replay ~/Library/Logs/Knurl/touches-<date>.txt
-"$DEV" --glossary > docs/glossary.md
+"$DEV" --glossary > /tmp/knurl-glossary.md # the vocabulary and the measurements, as Markdown
 "$DEV" --motion 10                        # ten seconds of the motion sensor: rate, noise, knocks, taps
 open "dist/Knurl Dev.app" --args --show meter   # the level meter, left up until the next slide ends
 ```
@@ -80,7 +80,7 @@ swift build
 python3 Scripts/readme-images.py .build/debug/Knurl
 ```
 
-The script needs Pillow (`pip install pillow`). It renders the views off screen with `--snapshot`, rounds their corners and puts the frames of the slide at the top of the README together. Off screen there is no Liquid Glass, so the pictures show the meter, the labels and the buttons in their plain form, the one macOS 14 and 15 get. The frames are in `Sources/Knurl/Dev/ReadmeShots.swift`, and the sheet of styles is `readme-styles` in `Sources/Knurl/Dev/PadStyleSheet.swift`.
+The script needs Pillow (`pip install pillow`). It renders the views off screen with `--snapshot`, rounds their corners and puts the frames of the slide at the top of the README together. Off screen there is no Liquid Glass, so the pictures show the meter, the labels and the buttons in their plain form, the one macOS 14 and 15 get. The frames are in `Sources/Knurl/Dev/ReadmeShots.swift`.
 
 ## Releasing
 

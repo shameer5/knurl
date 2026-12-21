@@ -163,14 +163,7 @@ The recognizer is pure: touch frames and timestamps go in, events come out, so t
 
 ## Design
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/styles-dark.png">
-    <img src="docs/images/styles-light.png" width="820" alt="Eight ways of drawing the trackpad's zones, from solid orange pieces to a soft glow at the rim">
-  </picture>
-</p>
-
-The interface is built from the system's own controls, so it follows the Mac it runs on: light or dark and, on macOS 26, Liquid Glass. The trackpad drawing is the one part made by hand. Fifteen ways of drawing its zones were tried before one was kept. Eight are above: `classic`, `ring`, `buttons` and `fan` in the top row, `bezel`, `tabs`, `knurl` and `glow` below. The last, `glow`, is what the app draws. [Design](docs/design.md) has the reasoning.
+The interface is built from the system's own controls, so it follows the Mac it runs on: light or dark and, on macOS 26, Liquid Glass. The trackpad drawing is the one part made by hand. [Design](docs/design.md) has the rules behind the look.
 
 The pictures on this page are drawn by the app itself, off screen, where Liquid Glass does not exist. They show the meter, the labels and the buttons in their plain form.
 
@@ -189,10 +182,9 @@ Version 0.1.0, and early. Knurl has been built and used on one Mac so far: a Mac
 
 - [How it works](docs/how-it-works.md): the path of a touch and of a tap, and every rule that keeps a gesture from firing by accident
 - [Unlocking with a tap](docs/unlock.md): what it costs and how the password is guarded
-- [Design](docs/design.md): the look, and the styles that were tried
+- [Design](docs/design.md): the look, and the rules behind it
 - [Development](docs/development.md): building, the developer tools, signing, releasing
 - [Limitations](docs/limitations.md): what is known not to work, and what is unproven
-- [Glossary](docs/glossary.md): the project's vocabulary, and what was measured
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Licence

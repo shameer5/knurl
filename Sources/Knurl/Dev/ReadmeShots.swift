@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The frames of the moving picture at the top of the README: one slide up the right edge, drawn by the app's
 /// own views so that the picture cannot drift from them. `Scripts/readme-images.py` renders them and puts them
-/// together. `readme-styles`, the sheet of styles further down the README, is in `PadStyleSheet`.
+/// together.
 enum ReadmeShots {
     static let frames = 16
     /// The ends of the slide. Between them the meter's fill stays clear of its number.
