@@ -1,0 +1,58 @@
+name: Bug report
+description: A gesture misfired, was missed, or something else went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Anything that touches the password or the lock screen goes through the Security tab instead. See SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. The words in docs/glossary.md help.
+    validations:
+      required: true
+  - type: dropdown
+    id: gesture
+    attributes:
+      label: Which part
+      options:
+        - Edge slide
+        - Corner tap or click
+        - Tap beside the trackpad
+        - Unlocking with a tap
+        - Tour or hand fitting
+        - Settings
+        - Overlay (meter or label)
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac
+      placeholder: MacBook Air, 13-inch, M4
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "26.5"
+    validations:
+      required: true
+  - type: input
+    id: knurl
+    attributes:
+      label: Knurl version
+      description: Settings, General. Say so if you built it yourself.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: Optional. From the dev build's debug console, Status, "Copy diagnostic report". Read it first. It holds no password and nothing you typed, but it lists your Knurl settings.
+      render: text

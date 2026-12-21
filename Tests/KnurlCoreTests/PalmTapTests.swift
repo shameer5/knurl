@@ -1,0 +1,658 @@
+import Foundation
+import Testing
+@testable import KnurlCore
+
+/// A made-up tap on the case, shaped like the real ones measured on a MacBook Air lying on a desk: the case
+/// bounces on its feet 40 times a second and takes about a tenth of a second to come to rest, and it turns
+/// in one short pulse.
+private struct Tap {
+    var at: Double
+    /// Acceleration at the top of the first bounce, in g.
+    var push: Vec3
+    /// Rotation at the top of its pulse, in degrees per second.
+    var turn: Vec3
+
+    static func left(at time: Double, size: Double = 1) -> Tap {
+        Tap(at: time, push: Vec3(0.004, 0.002, -0.03) * size, turn: Vec3(0.3, 2, 0.2) * size)
+    }
+
+    static func right(at time: Double, size: Double = 1) -> Tap {
+        Tap(at: time, push: Vec3(-0.004, 0.002, -0.03) * size, turn: Vec3(0.3, -2, 0.2) * size)
+    }
+}
+
+/// Feeds made-up sensor samples through the detector and the recognizer.
+private struct Bench {
+    static let rate = 800.0
+    var detector = KnockDetector()
+    var recognizer = PalmTapRecognizer()
+    var knocks: [Knock] = []
+    var verdicts: [PalmTapRecognizer.Verdict] = []
+    private var sample = 0
+    private var seed: UInt64 = 7
+
+    var taps: [PalmTap] {
+        verdicts.compactMap { if case let .tap(tap) = $0 { tap } else { nil } }
+    }
+
+    private mutating func noise() -> Double {
+        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+        return Double(seed >> 33) / Double(1 << 31) * 2 - 1
+    }
+
+    private static func bounce(_ since: Double) -> Double {
+        since < 0 ? 0 : exp(-since / 0.08) * sin(2 * .pi * 40 * since) / 0.925
+    }
+
+    private static func pulse(_ since: Double) -> Double {
+        since < 0 || since > 0.01 ? 0 : sin(.pi * since / 0.01)
+    }
+
+    /// `tilt` leans the Mac over at that many g per second; `sway` rocks it twice a second by that many g, as carrying it would.
+    /// The noise is the sensor's own: a fifth of a thousandth of a g, a tenth of a degree per second.
+    mutating func run(seconds: Double, _ taps: [Tap] = [], tilt: Double = 0, sway: Double = 0) {
+        let began = Double(sample) / Self.rate
+        for _ in 0..<Int(seconds * Self.rate) {
+            let time = Double(sample) / Self.rate
+            sample += 1
+            var push = Vec3(tilt * (time - began), sway * sin(2 * .pi * 2 * (time - began)), -1)
+                + Vec3(noise(), noise(), noise()) * 0.0003
+            var turn = Vec3(noise(), noise(), noise()) * 0.17
+            for tap in taps {
+                push = push + tap.push * Self.bounce(time - tap.at)
+                turn = turn + tap.turn * Self.pulse(time - tap.at)
+            }
+            if let knock = detector.feed(push: push, turn: turn) {
+                knocks.append(knock)
+                recognizer.knock(knock)
+            }
+            if let verdict = recognizer.poll(at: detector.time, still: detector.isStill) { verdicts.append(verdict) }
+        }
+    }
+}
+
+@Suite struct MotionReports {
+    /// Captured from the accelerometer of a MacBook Air lying flat: gravity is one g down its z axis.
+    static let flat: [UInt8] = [0x45, 0xb0, 0x00, 0x00, 0x00, 0x00, 0x6b, 0xff, 0xff, 0xff, 0x08, 0xfe, 0xff, 0xff,
+                                0x81, 0xfe, 0xfe, 0xff, 0x00, 0x63, 0x1a, 0x00]
+
+    @Test func aReportIsACountAndThreeAxes() throws {
+        let report = try #require(MotionReport(Self.flat))
+        #expect(report.count == 0xb045)
+        #expect(abs(report.value.x - -149.0 / 65536) < 1e-12)
+        #expect(abs(report.value.y - -504.0 / 65536) < 1e-12)
+        #expect(abs(report.value.z - -65919.0 / 65536) < 1e-12)
+        #expect(abs(report.value.length - 1) < 0.01)
+        #expect(report.stamp == 0x001a6300)
+    }
+
+    @Test func aReportOfTheWrongLengthIsRefused() {
+        #expect(MotionReport(Array(Self.flat.dropLast())) == nil)
+        #expect(MotionReport([]) == nil)
+    }
+}
+
+@Suite struct PairingTheSensors {
+    /// The two sensors count their samples from different starts, and both carry the same stamp, which changes
+    /// for both at the same sample. Here sample `s` is accelerometer count `s + 1000` and gyroscope count `s - 67`.
+    static func report(_ stream: MotionPairer.Stream, _ s: Int, stamped: Bool = true) -> MotionReport {
+        MotionReport(count: UInt32(stream == .accelerometer ? s + 1000 : s - 67),
+                     value: stream == .accelerometer ? Vec3(Double(s), 0, 0) : Vec3(0, Double(s), 0),
+                     stamp: stamped ? UInt32(1_669_000 + 128 * ((s / 16 * 37) % 11)) : 0)
+    }
+
+    /// Eight samples at a time, as they arrive: the gyroscope's first, or the accelerometer's first.
+    static func pairs(samples: Range<Int>, gyroscopeFrom start: Int, gyroscopeFirst: Bool, stamped: Bool = true) -> [MotionPairer.Pair] {
+        var pairer = MotionPairer()
+        var out: [MotionPairer.Pair] = []
+        for batch in stride(from: samples.lowerBound, to: samples.upperBound, by: 8) {
+            let order: [MotionPairer.Stream] = gyroscopeFirst ? [.gyroscope, .accelerometer] : [.accelerometer, .gyroscope]
+            for stream in order {
+                for s in batch..<batch + 8 where stream == .accelerometer || s >= start {
+                    out += pairer.feed(stream, report(stream, s, stamped: stamped))
+                }
+            }
+        }
+        return out
+    }
+
+    @Test func samplesTakenTogetherComeOutTogether() {
+        for gyroscopeFirst in [true, false] {
+            // The gyroscope starts a little after the accelerometer, part of the way through a batch.
+            let pairs = Self.pairs(samples: 100..<900, gyroscopeFrom: 131, gyroscopeFirst: gyroscopeFirst)
+            #expect(pairs.count > 700)
+            #expect(pairs.allSatisfy { $0.push.x == $0.turn.y })
+            #expect(zip(pairs, pairs.dropFirst()).allSatisfy { $1.push.x == $0.push.x + 1 })
+        }
+    }
+
+    @Test func withoutAStampTheyArePairedAsTheyArrive() {
+        let pairs = Self.pairs(samples: 100..<1700, gyroscopeFrom: 131, gyroscopeFirst: true, stamped: false)
+        #expect(pairs.count > 700)
+        #expect(pairs.allSatisfy { abs($0.push.x - $0.turn.y) <= 8 })
+    }
+}
+
+@Suite struct Knocks {
+    @Test func aKnockIsHeardOnceDespiteItsRinging() throws {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1)])
+        try #require(bench.knocks.count == 1)
+        #expect(abs(bench.knocks[0].time - 1) < 0.005)
+        // The case moved about 0.03 g; over the five milliseconds the detector compares, a little more than that.
+        #expect((0.025...0.045).contains(bench.knocks[0].strength))
+    }
+
+    @Test func stillnessAndSlowLeaningAreNotKnocks() {
+        var bench = Bench()
+        bench.run(seconds: 2)
+        bench.run(seconds: 2, tilt: 0.5)
+        #expect(bench.knocks.isEmpty)
+    }
+
+    @Test func aDoubleTapOnAMacThatIsBeingCarriedIsNotOne() {
+        var bench = Bench()
+        bench.run(seconds: 1)
+        bench.run(seconds: 3, [.left(at: 3.1), .left(at: 3.3)], sway: 0.2)
+        #expect(bench.taps.isEmpty)
+    }
+
+    @Test func beingCarriedIsNotLyingStillButBeingTappedIs() {
+        var bench = Bench()
+        bench.run(seconds: 1)
+        #expect(bench.detector.isStill)
+        // Ten times as hard as a tap: the case rings, and is still lying where it was.
+        bench.run(seconds: 0.2, [.left(at: 1.05, size: 10)])
+        #expect(bench.detector.isStill)
+        bench.run(seconds: 1, sway: 0.2)
+        #expect(!bench.detector.isStill)
+        bench.run(seconds: 4)
+        #expect(bench.detector.isStill)
+    }
+
+    @Test func aKnockSofterThanTheThresholdIsNotHeard() {
+        var bench = Bench()
+        bench.detector.config.threshold = 0.1
+        bench.run(seconds: 2, [.left(at: 1)])
+        #expect(bench.knocks.isEmpty)
+    }
+
+    @Test func aSecondTapIsHeardOverTheRingingOfTheFirst() {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1), .left(at: 1.15)])
+        #expect(bench.knocks.count == 2)
+    }
+
+    @Test func aKnockCarriesTheWayTheCaseFirstMoved() throws {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1)])
+        let knock = try #require(bench.knocks.first)
+        // Sideways only: every tap pushes the case down, so down says nothing about where it landed.
+        let push = Vec3(knock.signature[0], knock.signature[1], knock.signature[2])
+        let turn = Vec3(knock.signature[3], knock.signature[4], knock.signature[5])
+        #expect(push.z == 0)
+        #expect(push.dot(Vec3(0.004, 0.002, 0).unit) > 0.9, "push \(knock.signature)")
+        #expect(turn.dot(Vec3(0.3, 2, 0.2).unit) > 0.95, "turn \(knock.signature)")
+        #expect((0.8...2.2).contains(knock.turn))
+    }
+
+    @Test func aKnockWithNoTurnHasNoTurnInItsSignature() throws {
+        var bench = Bench()
+        bench.run(seconds: 2, [Tap(at: 1, push: Vec3(0, 0, -0.03), turn: Vec3(0, 0, 0))])
+        let knock = try #require(bench.knocks.first)
+        #expect(knock.signature == [0, 0, 0, 0, 0, 0])
+        #expect(knock.turn == 0)
+    }
+}
+
+@Suite struct PalmTapsCounted {
+    @Test func twoKnocksInTimeAreADoubleTap() throws {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1), .left(at: 1.2)])
+        try #require(bench.verdicts.count == 1)
+        let tap = try #require(bench.taps.first)
+        #expect(tap.count == .double)
+        #expect(abs(tap.first - 1) < 0.005)
+        #expect(tap.knocks.count == 2)
+    }
+
+    @Test func threeKnocksInStepAreATripleTap() throws {
+        var bench = Bench()
+        bench.run(seconds: 2.5, [.left(at: 1), .left(at: 1.2), .left(at: 1.4)])
+        try #require(bench.verdicts.count == 1)
+        let tap = try #require(bench.taps.first)
+        #expect(tap.count == .triple)
+        #expect(tap.knocks.count == 3)
+    }
+
+    @Test func oneKnockAloneIsNothing() {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1)])
+        #expect(bench.knocks.count == 1)
+        #expect(bench.verdicts == [.ignored(.alone)])
+    }
+
+    @Test func twoKnocksFarApartAreNotADoubleTap() {
+        var bench = Bench()
+        bench.run(seconds: 3, [.left(at: 1), .left(at: 1.7)])
+        #expect(bench.knocks.count == 2)
+        #expect(bench.verdicts == [.ignored(.alone), .ignored(.alone)])
+    }
+
+    /// One knock straight into the recognizer.
+    struct Hit {
+        var at: Double
+        var strength = 0.03
+        /// How fast it turned the case. Zero is a jolt that did not tip it.
+        var turn = 1.0
+        var signature: [Double] = [1, 0, 0, 0, 1, 0]
+    }
+
+    /// What the recognizer makes of these knocks, with the time each verdict came. The Mac is not lying still during `moved`.
+    static func verdicts(_ hits: [Hit], until end: Double, most: Int = 3,
+                         moved: ClosedRange<Double>? = nil) -> [(verdict: PalmTapRecognizer.Verdict, time: Double)] {
+        var config = PalmTapConfig()
+        config.most = most
+        var recognizer = PalmTapRecognizer(config: config)
+        var verdicts: [(PalmTapRecognizer.Verdict, Double)] = []
+        var pending = hits.sorted { $0.at < $1.at }
+        for tick in 0...Int(end * 800) {
+            let time = Double(tick) / 800
+            if let next = pending.first, next.at <= time {
+                pending.removeFirst()
+                recognizer.knock(Knock(time: next.at, strength: next.strength, turn: next.turn, signature: next.signature))
+            }
+            if let verdict = recognizer.poll(at: time, still: moved?.contains(time) != true) { verdicts.append((verdict, time)) }
+        }
+        return verdicts
+    }
+
+    /// How many knocks each accepted tap had.
+    static func counts(at times: [Double], until end: Double = 3, most: Int = 3, moved: ClosedRange<Double>? = nil) -> [Int] {
+        counts(times.map { Hit(at: $0) }, until: end, most: most, moved: moved)
+    }
+
+    static func counts(_ hits: [Hit], until end: Double = 3, most: Int = 3, moved: ClosedRange<Double>? = nil) -> [Int] {
+        verdicts(hits, until: end, most: most, moved: moved).compactMap {
+            if case let .tap(tap) = $0.verdict { tap.count.rawValue } else { nil }
+        }
+    }
+
+    static func reasons(at times: [Double], until end: Double = 3, most: Int = 3) -> [PalmTapRecognizer.Reason] {
+        verdicts(times.map { Hit(at: $0) }, until: end, most: most).compactMap {
+            if case let .ignored(reason) = $0.verdict { reason } else { nil }
+        }
+    }
+
+    @Test func knocksAreCounted() {
+        #expect(Self.counts(at: [1, 1.2]) == [2])
+        #expect(Self.counts(at: [1, 1.2, 1.4]) == [3])
+        // Slow and fast tappers alike, as long as the knocks are evenly spaced.
+        #expect(Self.counts(at: [1, 1.12, 1.24]) == [3])
+        #expect(Self.counts(at: [1, 1.45, 1.9]) == [3])
+        #expect(Self.counts(at: [1, 1.48]) == [2])
+        // Two taps one after the other are two taps.
+        #expect(Self.counts(at: [1, 1.2, 2.2, 2.4, 2.6], until: 4) == [2, 3])
+    }
+
+    @Test func aDoubleTapAnswersSoonerWhenNoTripleIsListenedFor() throws {
+        let waiting = try #require(Self.verdicts([Hit(at: 1), Hit(at: 1.2)], until: 3, most: 3).first)
+        let eager = try #require(Self.verdicts([Hit(at: 1), Hit(at: 1.2)], until: 3, most: 2).first)
+        #expect(eager.time < waiting.time - 0.1)
+        // The wait for a third knock goes by how fast the first two came: 1.6 gaps, never more than the longest gap.
+        #expect(abs(waiting.time - (1.2 + 0.2 * 1.6 + 0.04)) < 0.005)
+        #expect(abs(eager.time - (1.2 + 0.15 + 0.04)) < 0.005)
+        // With only double taps listened for, three knocks are still not a triple tap.
+        #expect(Self.counts(at: [1, 1.2, 1.5], most: 2) == [2])
+    }
+
+    @Test func aMacThatIsBeingMovedIsNotBeingTapped() {
+        // Moved between the knocks, and moved just before them: a jolt from being picked up or put down.
+        #expect(Self.counts(at: [1, 1.2], moved: 1.05...1.1).isEmpty)
+        #expect(Self.counts(at: [1, 1.2], moved: 0.8...0.9).isEmpty)
+        // Moved a good while before: it has come to rest.
+        #expect(Self.counts(at: [1, 1.2], moved: 0.2...0.5) == [2])
+        // However hard the knock, it cannot start a tap on a Mac that was just put down.
+        #expect(Self.counts([Hit(at: 1, strength: 0.5), Hit(at: 1.2, strength: 0.5)], moved: 0.8...0.9).isEmpty)
+    }
+
+    @Test func drummingFingersAreNotATap() {
+        #expect(Self.counts(at: [1, 1.09, 1.18, 1.27]).isEmpty)
+        #expect(Self.reasons(at: [1, 1.09, 1.18, 1.27]) == [.rattle])
+    }
+
+    @Test func moreKnocksThanATapHasAreNotATap() {
+        #expect(Self.reasons(at: [1, 1.2, 1.4, 1.5]) == [.tooMany])
+        #expect(Self.counts(at: [1, 1.2, 1.4, 1.5]).isEmpty)
+        // With only double taps listened for, a third knock right behind cancels the double tap.
+        #expect(Self.counts(at: [1, 1.2, 1.3], most: 2).isEmpty)
+        #expect(Self.counts(at: [1, 1.2], most: 2) == [2])
+    }
+
+    @Test func aKnockOnTheHeelsOfOthersCannotStartATap() {
+        // The burst ends at 1.18 s; the pair starts 0.2 s later, before the case has been quiet for long enough.
+        #expect(Self.counts(at: [1, 1.09, 1.18, 1.38, 1.58]).isEmpty)
+    }
+
+    @Test func aThirdKnockOutOfStepIsNotATripleTap() {
+        // Slow, slow, then one right behind: not three even taps.
+        #expect(Self.reasons(at: [1, 1.45, 1.56]) == [.outOfStep])
+        #expect(Self.counts(at: [1, 1.45, 1.56]).isEmpty)
+        // A third that comes late is no part of it: the first two are a double tap, the straggler is nothing.
+        #expect(Self.counts(at: [1, 1.15, 1.6]) == [2])
+    }
+
+    @Test func aFaintKnockBesideTheTapsIsNeitherCountedNorHeldAgainstThem() {
+        let faint = 0.008
+        // Between the taps, after them, and just before them.
+        #expect(Self.counts([Hit(at: 1), Hit(at: 1.1, strength: faint), Hit(at: 1.2)]) == [2])
+        #expect(Self.counts([Hit(at: 1), Hit(at: 1.2), Hit(at: 1.35, strength: faint)]) == [2])
+        #expect(Self.counts([Hit(at: 0.85, strength: faint), Hit(at: 1), Hit(at: 1.2)]) == [2])
+        #expect(Self.counts([Hit(at: 0.85, strength: faint), Hit(at: 1), Hit(at: 1.2), Hit(at: 1.3, strength: faint), Hit(at: 1.4)]) == [3])
+        // One that is not faint beside them is a knock like any other: it makes three of two.
+        #expect(Self.counts([Hit(at: 1), Hit(at: 1.15, strength: 0.012), Hit(at: 1.3)]) == [3])
+        #expect(Self.counts([Hit(at: 0.85, strength: 0.012), Hit(at: 1), Hit(at: 1.15)]) == [3])
+        // And a hard knock after faint ones starts the tap over, with itself as the first.
+        #expect(Self.counts([Hit(at: 0.7, strength: faint), Hit(at: 0.85, strength: faint), Hit(at: 1), Hit(at: 1.2)]) == [2])
+    }
+
+    @Test func aFaintKnockAndAHardOneAreNotADoubleTap() {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1, size: 0.4), .left(at: 1.2, size: 3)])
+        #expect(bench.knocks.count == 2)
+        #expect(bench.taps.isEmpty)
+    }
+
+    @Test func aFaintKnockInTheRingingOfAHardOneIsNotHeard() {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1, size: 3), .left(at: 1.2, size: 0.4)])
+        #expect(bench.knocks.count == 1)
+        #expect(bench.taps.isEmpty)
+    }
+
+    @Test func twoKnocksThatDifferAsNoiseMakesThemAreStillADoubleTap() {
+        // A soft tap's direction is read through the sensor's noise: here the turn comes out 100 degrees apart.
+        let apart = 100 * Double.pi / 180
+        #expect(Self.counts([Hit(at: 1, signature: [0, 0, 0, 1, 0, 0]),
+                             Hit(at: 1.2, signature: [0, 0, 0, cos(apart), sin(apart), 0])]) == [2])
+    }
+
+    @Test func aKnockOnEachSideIsNotADoubleTap() {
+        var bench = Bench()
+        bench.run(seconds: 2, [.left(at: 1), Tap(at: 1.2, push: Vec3(-0.004, -0.002, 0.03), turn: Vec3(-0.3, -2, -0.2))])
+        #expect(bench.verdicts == [.ignored(.unlike)])
+    }
+
+    @Test func knocksThatDoNotTipTheCaseCameThroughTheDesk() {
+        // A tap on the case tips it. A bump on the desk lifts the whole Mac and tips nothing.
+        let flat = [Hit(at: 1, turn: 0, signature: [1, 0, 0, 0, 0, 0]), Hit(at: 1.2, turn: 0, signature: [1, 0, 0, 0, 0, 0])]
+        #expect(Self.verdicts(flat, until: 3).map(\.verdict) == [.ignored(.throughTheDesk)])
+        // One knock that tipped it is enough: a soft tap's turn can be lost in the gyroscope's noise.
+        #expect(Self.counts([Hit(at: 1, turn: 0, signature: [1, 0, 0, 0, 0, 0]), Hit(at: 1.2)]) == [2])
+        var bench = Bench()
+        bench.run(seconds: 2, [Tap(at: 1, push: Vec3(0, 0, -0.03), turn: .zero), Tap(at: 1.2, push: Vec3(0, 0, -0.03), turn: .zero)])
+        #expect(bench.knocks.count == 2)
+        #expect(bench.verdicts == [.ignored(.throughTheDesk)])
+    }
+}
+
+@Suite struct PalmTapSettings {
+    @Test func sensitivitySetsHowHardATapMustBe() {
+        let plain = KnockConfig.fitted(sensitivity: 1)
+        #expect(plain.threshold == KnockConfig().threshold)
+        #expect(abs(KnockConfig.fitted(sensitivity: 1.25).threshold - plain.threshold / 1.25) < 1e-12)
+        #expect(KnockConfig.fitted(sensitivity: 0.5).threshold == plain.threshold * 2)
+        // However sensitive, never down in the sensor's own noise.
+        #expect(KnockConfig.fitted(sensitivity: 1000).threshold == KnockConfig.leastThreshold)
+    }
+
+    @Test func everyStepOfTheSensitivitySliderChangesSomething() {
+        // The slider must not have a stretch at its top where the bar has already hit bottom.
+        let range = KnurlSettings.Limits.palmSensitivity
+        let steps = stride(from: range.lowerBound, through: range.upperBound, by: 0.05).map { KnockConfig.fitted(sensitivity: $0).threshold }
+        #expect(steps.count > 10)
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0 > $1 })
+        #expect(steps.last! > KnockConfig.leastThreshold)
+    }
+
+    @Test func palmTapsSurviveSaving() throws {
+        var settings = KnurlSettings()
+        settings.palmTaps = true
+        settings.palmUnlock = true
+        settings[.palm(.double)] = .openApp("com.apple.Safari")
+        settings[.palm(.triple)] = .lockScreen
+        let loaded = try JSONDecoder().decode(KnurlSettings.self, from: JSONEncoder().encode(settings))
+        #expect(loaded == settings)
+        #expect(loaded.doublePalm == .openApp("com.apple.Safari"))
+        #expect(loaded.triplePalm == .lockScreen)
+    }
+
+    @Test func whatWasSetForEachSideOfTheTrackpadCarriesOverToTheCounts() throws {
+        // Builds that told left from right saved an action a side and what teaching learned. Left becomes the
+        // double tap, right the triple tap, the lesson is let go, and the feature stays as it was: on.
+        let old = #"{"enabled":true,"palmTaps":true,"leftPalm":{"mute":{}},"rightPalm":{"lockScreen":{}},"palmSensitivity":1.2,"palmModel":{"left":[1,0,0,0,1,0],"right":[-1,0,0,0,-1,0],"usesPush":true,"usesTurn":true,"strength":0.324,"distinct":true,"told":12,"of":12}}"#
+        let settings = try JSONDecoder().decode(KnurlSettings.self, from: Data(old.utf8))
+        #expect(settings.palmTaps)
+        #expect(settings[.palm(.double)] == .mute)
+        #expect(settings[.palm(.triple)] == .lockScreen)
+        #expect(settings.palmSensitivity == 1.2)
+        #expect(settings.palmUnlock == false)
+        #expect(settings.listensForPalmTaps)
+        #expect(settings.listensForTripleTaps)
+        // What is saved now wins over what an old build left behind.
+        let both = #"{"leftPalm":{"mute":{}},"doublePalm":{"playPause":{}}}"#
+        #expect(try JSONDecoder().decode(KnurlSettings.self, from: Data(both.utf8)).doublePalm == .playPause)
+    }
+
+    @Test func settingsFromBeforePalmTapsStillLoad() throws {
+        let old = #"{"enabled":true,"rightEdge":"volume","topRightCorner":{"mute":{}}}"#
+        let settings = try JSONDecoder().decode(KnurlSettings.self, from: Data(old.utf8))
+        #expect(settings.palmTaps == false)
+        #expect(settings[.palm(.double)] == KnurlSettings()[.palm(.double)])
+        #expect(settings[.corner(.topRight)] == .mute)
+    }
+
+    @Test func unlockingDoesNotOutliveTheTapsItHangsOn() throws {
+        // With the taps off the switch for unlocking is out of sight, so it must not stay on behind it.
+        var settings = KnurlSettings()
+        settings.palmTaps = true
+        settings.palmUnlock = true
+        settings.palmTaps = false
+        #expect(settings.palmUnlock == false)
+        settings.palmTaps = true
+        #expect(settings.palmUnlock == false)
+        // Nor may saved settings say so.
+        let saved = #"{"palmTaps":false,"palmUnlock":true}"#
+        #expect(try JSONDecoder().decode(KnurlSettings.self, from: Data(saved.utf8)).palmUnlock == false)
+        #expect(try JSONDecoder().decode(KnurlSettings.self, from: Data(#"{"palmTaps":true,"palmUnlock":true}"#.utf8)).palmUnlock)
+    }
+
+    @Test func aPasswordIsCutBetweenCharactersNeverInsideOne() {
+        // One key event carries twenty units of text. A character that takes two must not be split over two events.
+        #expect("abc".typingChunks(atMost: 20) == [Array("abc".utf16)])
+        #expect("".typingChunks(atMost: 20).isEmpty)
+        let long = String(repeating: "a", count: 19) + "🔑" + "tail"
+        let chunks = long.typingChunks(atMost: 20)
+        #expect(chunks.map(\.count) == [19, 6])
+        #expect(chunks.allSatisfy { String(utf16CodeUnits: $0, count: $0.count).unicodeScalars.allSatisfy { $0 != "\u{FFFD}" } })
+        #expect(chunks.flatMap { $0 } == Array(long.utf16))
+        #expect(String(repeating: "b", count: 45).typingChunks(atMost: 20).map(\.count) == [20, 20, 5])
+    }
+
+    @Test func aThirdKnockIsOnlyWaitedForWhenItMeansSomething() {
+        var settings = KnurlSettings()
+        #expect(settings.listensForTripleTaps == false)
+        settings.triplePalm = .mute
+        #expect(settings.listensForTripleTaps)
+        settings.triplePalm = .none
+        settings.palmUnlock = true
+        #expect(settings.listensForTripleTaps)
+        // Switched off altogether, nothing listens.
+        settings.palmTaps = true
+        settings.enabled = false
+        #expect(settings.listensForPalmTaps == false)
+    }
+}
+
+@Suite struct WhatAHeardTapDoes {
+    private func settings(unlock: Bool = false) -> KnurlSettings {
+        var settings = KnurlSettings()
+        (settings.palmTaps, settings.doublePalm, settings.triplePalm) = (true, .mute, .lockScreen)
+        settings.palmUnlock = unlock
+        return settings
+    }
+
+    @Test func aTapRunsWhatItIsSetTo() {
+        #expect(settings().effect(of: .double, locked: false, rehearsing: false) == .act)
+        #expect(settings().effect(of: .triple, locked: false, rehearsing: false) == .act)
+    }
+
+    @Test func tapsTriedInTheTourRunNothing() {
+        #expect(settings().effect(of: .double, locked: false, rehearsing: true) == .nothing)
+        #expect(settings(unlock: true).effect(of: .triple, locked: false, rehearsing: true) == .nothing)
+    }
+
+    @Test func threeTapsUnlockOnlyAtTheLockScreenAndOnlyWhenAskedTo() {
+        #expect(settings(unlock: true).effect(of: .triple, locked: true, rehearsing: false) == .unlock)
+        #expect(settings(unlock: true).effect(of: .triple, locked: false, rehearsing: false) == .act)
+        #expect(settings(unlock: true).effect(of: .double, locked: true, rehearsing: false) == .act)
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: false) == .act)
+    }
+
+    // The tour cannot be seen at the lock screen: left open on its page for taps, it must not keep the Mac locked.
+    @Test func aTourLeftOpenDoesNotStopTheTapAtTheLockScreen() {
+        #expect(settings(unlock: true).effect(of: .triple, locked: true, rehearsing: true) == .unlock)
+        #expect(settings().effect(of: .double, locked: true, rehearsing: true) == .act)
+    }
+}
+
+@Suite struct FittingToSomeonesTaps {
+    /// Knocks of one size, in g.
+    private func taps(_ g: Double, _ count: Int = 6) -> [Double] { Array(repeating: g, count: count) }
+
+    @Test func fewerKnocksThanThreeDoubleTapsFitNothing() {
+        #expect(TapFit.from(taps(0.030, 5)) == nil)
+        #expect(TapFit.from(taps(0.030, 6)) != nil)
+    }
+
+    @Test func theBarGoesWellUnderTheSoftestTap() throws {
+        let fit = try #require(TapFit.from([0.030, 0.032, 0.028, 0.035, 0.030, 0.020]))
+        #expect(fit.softest == 0.020)
+        // 0.4 of 0.020 g is 0.008 g: the usual bar of 0.010 g at 1.25 times the sensitivity.
+        #expect(fit.sensitivity == 1.25)
+        #expect(abs(fit.bar - 0.008) < 0.0001)
+    }
+
+    @Test func softTapsRaiseTheSensitivityAndFirmOnesLowerIt() throws {
+        #expect(try #require(TapFit.from(taps(0.016))).sensitivity > 1)
+        #expect(try #require(TapFit.from(taps(0.045))).sensitivity < 1)
+    }
+
+    @Test func tapsOfTheSizeTheUsualBarWasTunedToLeaveItNearlyAlone() throws {
+        // 0.027 g: the taps measured on the Mac the usual bar was set on.
+        #expect(try #require(TapFit.from(taps(0.027))).sensitivity == 0.95)
+    }
+
+    @Test func itStaysWithinWhatTheSliderCanSet() throws {
+        #expect(try #require(TapFit.from(taps(0.009))).sensitivity == KnurlSettings.Limits.palmSensitivity.upperBound)
+        #expect(try #require(TapFit.from(taps(0.200))).sensitivity == KnurlSettings.Limits.palmSensitivity.lowerBound)
+    }
+
+    @Test func theResultIsAStepOfTheSlider() throws {
+        for g in stride(from: 0.012, through: 0.060, by: 0.001) {
+            let steps = try #require(TapFit.from(taps(g))).sensitivity / KnurlSettings.Limits.palmSensitivityStep
+            #expect(abs(steps - steps.rounded()) < 1e-9, "\(g) g")
+        }
+    }
+
+    @Test func everyTapItWasFittedToClearsTheBarWithRoomToSpare() throws {
+        // From taps barely above what the sensor can tell from the case's own shaking, to a hard rap.
+        for g in stride(from: 0.012, through: 0.080, by: 0.001) {
+            let fit = try #require(TapFit.from(taps(g)))
+            #expect(g >= fit.bar * 1.5, "\(g) g against a bar of \(fit.bar) g")
+        }
+    }
+
+    @Test func aKnockFarSofterThanTheRestIsNotOneOfTheTaps() throws {
+        // A finger settling on the case between taps: under a third of the middle knock.
+        #expect(try #require(TapFit.from(taps(0.030) + [0.007])).softest == 0.030)
+    }
+
+    @Test func onlyTheLatestKnocksCount() throws {
+        // Careful at first, then the way the hand settles. The early ones are not far enough off to be strays.
+        #expect(try #require(TapFit.from(taps(0.040, 12) + taps(0.080, 12))).softest == 0.080)
+    }
+}
+
+@Suite struct OneGestureOneAction {
+    /// Whether each of these is let through, asked in order.
+    static func allowed(_ asks: [(CornerAction, ActionSlot, Double)]) -> [Bool] {
+        var guardian = RepeatGuard()
+        return asks.map { guardian.allows($0.0, from: $0.1, at: $0.2) }
+    }
+
+    @Test func theSameActionFromAnotherPlaceRightAwayIsRefused() {
+        // The corner tap also shook the case, and the double tap is set to mute as well. Later it is a gesture of its own.
+        #expect(Self.allowed([(.mute, .corner(.topRight), 10), (.mute, .palm(.double), 10.2), (.mute, .palm(.double), 10.8)])
+            == [true, false, true])
+    }
+
+    @Test func otherActionsAndTheSamePlaceAgainAreLetThrough() {
+        // Another action is another gesture. The same place again at once is the user doing it twice.
+        #expect(Self.allowed([(.mute, .corner(.topRight), 10), (.playPause, .palm(.double), 10.1), (.playPause, .palm(.double), 10.3)])
+            == [true, true, true])
+        // A refusal does not restart the clock: half a second after the one that ran, the other place may run it.
+        #expect(Self.allowed([(.playPause, .palm(.double), 10.3), (.playPause, .corner(.topLeft), 10.5), (.playPause, .corner(.topLeft), 10.85)])
+            == [true, false, true])
+    }
+
+    @Test func oneGestureEchoesOnceSoOnlyOneIsRefused() {
+        // The corner right after a tap on the case is the echo. The corner again is the user, however soon.
+        #expect(Self.allowed([(.playPause, .palm(.double), 10.3), (.playPause, .corner(.topLeft), 10.5), (.playPause, .corner(.topLeft), 10.75)])
+            == [true, false, true])
+    }
+
+    @Test func anotherActionInBetweenDoesNotHideTheEcho() {
+        #expect(Self.allowed([(.mute, .corner(.topRight), 10), (.playPause, .corner(.topLeft), 10.1), (.mute, .palm(.double), 10.2)])
+            == [true, true, false])
+    }
+
+    @Test func aSlowDoubleTapOnACornerIsOneGestureWithTheKnocksItMade() {
+        // Fingertips at 10.0 and 10.6: the corner ran at the second. The knocks span both and are accepted later.
+        var guardian = RepeatGuard()
+        let corner = guardian.allows(.mute, from: .corner(.topRight), at: 10.6)
+        let itsKnocks = guardian.allows(.mute, from: .palm(.double), over: 10.0...10.6)
+        #expect([corner, itsKnocks] == [true, false])
+        // The other way about: the taps on the case ran first, and a corner touched well after their last knock is new.
+        let taps = guardian.allows(.mute, from: .palm(.double), over: 12.0...12.4)
+        let cornerLater = guardian.allows(.mute, from: .corner(.topRight), at: 13.0)
+        #expect([taps, cornerLater] == [true, true])
+    }
+
+    @Test func aTapOnTheCaseCountsFromItsFirstKnockThoughItIsHeardLater() {
+        // The corner ran at once. The knocks it made are accepted half a second later, as a tap that began before it.
+        #expect(Self.allowed([(.mute, .corner(.topRight), 10.3), (.mute, .palm(.double), 10.05)]) == [true, false])
+        // A tap that began well before the corner was touched is a gesture of its own.
+        #expect(Self.allowed([(.mute, .corner(.topRight), 10.3), (.mute, .palm(.double), 9.7)]) == [true, true])
+    }
+}
+
+@Suite struct OpeningApps {
+    @Test func openAppNeedsAnAppBeforeItIsAnAction() {
+        #expect(CornerAction.Kind.openApp.action() == nil)
+        #expect(CornerAction.Kind.openApp.action(keeping: .runShortcut("Start Focus")) == nil)
+        let safari = CornerAction.openApp("com.apple.Safari")
+        #expect(safari.kind == .openApp)
+        #expect(CornerAction.Kind.openApp.action(keeping: safari) == safari)
+    }
+
+    @Test func aSlotIsACornerOrATapOnTheCase() {
+        var settings = KnurlSettings()
+        settings[.corner(.bottomLeft)] = .openApp("com.apple.Notes")
+        settings[.palm(.triple)] = .micMute
+        #expect(settings.bottomLeftCorner == .openApp("com.apple.Notes"))
+        #expect(settings[.corner(.bottomLeft)] == settings[.bottomLeft])
+        #expect(settings.triplePalm == .micMute)
+        #expect(ActionSlot.allCases.count == 6)
+    }
+}

@@ -1,0 +1,309 @@
+import AppKit
+import IOKit.pwr_mgt
+import Security
+
+/// The login session, as far as Knurl needs to know about it.
+enum Session {
+    /// Whether the Mac is locked. macOS says so in two places, and either is believed: actions are held back
+    /// on the word of one. False when neither can be read: nothing is ever typed on a guess, and no action is
+    /// held back on one either.
+    static var isLocked: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        if (session?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true { return true }
+        let root = IORegistryGetRootEntry(kIOMainPortDefault)
+        defer { IOObjectRelease(root) }
+        let console = IORegistryEntryCreateCFProperty(root, "IOConsoleLocked" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+        return (console as? NSNumber)?.boolValue == true
+    }
+
+    /// Whether this user's session is the one on the screen. With fast user switching it may not be, and then
+    /// whatever Knurl typed would be for someone else to receive. False when it cannot be told.
+    static var isOnScreen: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return (session?["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == true
+    }
+
+    private static let lockScreenID = "com.apple.loginwindow"
+
+    /// The process that draws the lock screen and takes the password.
+    static var lockScreenProcess: pid_t? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: lockScreenID).first?.processIdentifier
+    }
+
+    /// Whether keys from a keyboard would go to the lock screen right now. For a moment after the Mac locks
+    /// they still go to the app that was in front.
+    static var lockScreenIsInFront: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == lockScreenID
+    }
+
+    private static var activity = IOPMAssertionID(0)
+
+    /// Wakes the display and ends a screen saver, as touching a key would.
+    static func wake() {
+        IOPMAssertionDeclareUserActivity("Knurl unlock" as CFString, kIOPMUserActiveLocal, &activity)
+    }
+}
+
+/// The login password, kept in the user's keychain so that a triple tap can type it at the lock screen.
+/// The keychain ties the item to the copy of the app that saved it: no other app, and no later build of
+/// this one, reads it without the user being asked. Any build can remove it and save a new one.
+enum LoginPassword {
+    // A copy run outside an app bundle gets a name of its own: it must not find, and so remove, the real app's item.
+    private static let service = (Bundle.main.bundleIdentifier ?? "com.shameer.knurl.unbundled") + ".unlock"
+
+    private static func query(_ service: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: NSUserName()]
+    }
+
+    /// Whether one is saved. This does not read it.
+    static func isSaved(in service: String = service) -> Bool {
+        SecItemCopyMatching(query(service) as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// False if the keychain would not take it.
+    @discardableResult
+    static func save(_ password: String, in service: String = service) -> Bool {
+        forget(in: service)
+        var item = query(service)
+        item[kSecValueData] = Data(password.utf8)
+        item[kSecAttrLabel] = "Knurl (unlock with a triple tap)"
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status != errSecSuccess { Log.add(.app, "the keychain would not keep the password: \(status)") }
+        return status == errSecSuccess
+    }
+
+    /// Removes it, whichever build saved it. Never with a question: this also runs when Knurl opens, where a
+    /// dialog about the keychain would come from nowhere. What a locked keychain keeps is tried again next time.
+    static func forget(in service: String = service) {
+        let keychain = Legacy.self as any SilentKeychain.Type
+        keychain.withoutAsking {
+            let status = SecItemDelete(query(service) as CFDictionary)
+            guard status != errSecSuccess, status != errSecItemNotFound else { return }
+            // An item that an earlier build saved is not this build's to delete by asking for it: macOS answers
+            // errSecInvalidOwnerEdit, as measured with a made-up item. Deleting it by reference is allowed.
+            var item = query(service)
+            item[kSecReturnRef] = true
+            item[kSecMatchLimit] = kSecMatchLimitOne
+            var found: CFTypeRef?
+            guard SecItemCopyMatching(item as CFDictionary, &found) == errSecSuccess, let found else { return }
+            let removed = keychain.delete(found)
+            if removed != errSecSuccess { Log.add(.app, "the keychain would not remove the password: \(removed) after \(status)") }
+        }
+    }
+
+    /// nil if there is none, or if the keychain would first have to ask the user. It is never allowed to ask:
+    /// at the lock screen nobody could see the question, and the app would wait on it for ever.
+    static func read(from service: String = service) -> String? {
+        (Legacy.self as any SilentKeychain.Type).withoutAsking {
+            var item = query(service)
+            item[kSecReturnData] = true
+            item[kSecMatchLimit] = kSecMatchLimitOne
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(item as CFDictionary, &result)
+            guard status == errSecSuccess, let data = result as? Data else {
+                if status != errSecItemNotFound { Log.add(.app, "the keychain would not give the password: \(status)") }
+                return nil
+            }
+            return String(data: data, encoding: .utf8)
+        }
+    }
+}
+
+// The only switch for "do not put up a dialog" that the login keychain obeys is from the older keychain calls,
+// which the compiler flags. Reaching it through a protocol keeps that one flag out of every build's output.
+private protocol SilentKeychain {
+    static func withoutAsking<T>(_ body: () -> T) -> T
+    static func delete(_ item: CFTypeRef) -> OSStatus
+}
+
+private enum Legacy: SilentKeychain {
+    @available(macOS, deprecated: 10.10)
+    static func withoutAsking<T>(_ body: () -> T) -> T {
+        var was = DarwinBoolean(true)
+        SecKeychainGetUserInteractionAllowed(&was)
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(was.boolValue) }
+        return body()
+    }
+
+    @available(macOS, deprecated: 10.10)
+    static func delete(_ item: CFTypeRef) -> OSStatus {
+        guard CFGetTypeID(item) == SecKeychainItemGetTypeID() else { return errSecParam }
+        return SecKeychainItemDelete(item as! SecKeychainItem)
+    }
+}
+
+/// Types the login password at the lock screen when the case is tapped three times. Main thread only.
+///
+/// What keeps the password out of the wrong place: the keys go straight to the lock screen's own process, where
+/// no other app can receive them. Only if that leaves the Mac locked are they sent as a keyboard would send them,
+/// and that way is never taken first. Every key goes out only while the Mac is locked and this user's session has
+/// the screen, and a keyboard's keys only while the lock screen is in front as well. The Return that hands the
+/// password in follows a moment later, once all of that has been asked again.
+/// What keeps a wrong password from being typed over and over: after a try that left the Mac locked, nothing
+/// more is typed until the Mac has been seen unlocked. Quitting Knurl does not forget that.
+final class Unlocker: ObservableObject {
+    static let shared = Unlocker()
+
+    /// How the keys reach the lock screen, in the order tried.
+    enum Route: String, CaseIterable {
+        case lockScreen, keyboard
+    }
+
+    private static let failedKey = "unlockLastFailed", spentKey = "unlockSpent"
+    /// How long the lock screen gets to let the user in before a try counts as failed, in seconds. Too short, and
+    /// a slow Mac is sent the password a second time while it is still checking the first.
+    private static let patience = 3.0
+    /// Between the password and its Return, in seconds: long enough for macOS to say what is in front now.
+    private static let pause = 0.15
+
+    private let defaults: UserDefaults
+    /// The last try left the Mac locked. Settings says so, since nobody saw it happen.
+    @Published private(set) var lastFailed: Bool
+    /// A try left the Mac locked, and it has not been seen unlocked since. Nothing is typed meanwhile.
+    private(set) var isSpent: Bool {
+        didSet { defaults.set(isSpent, forKey: Self.spentKey) }
+    }
+    private var busy = false
+    private var lockedAt = -Double.infinity
+    private var observers: [NSObjectProtocol] = []
+
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        lastFailed = defaults.bool(forKey: Self.failedKey)
+        isSpent = defaults.bool(forKey: Self.spentKey)
+    }
+
+    /// Starts watching the lock screen come and go. Call once at launch.
+    func watch() {
+        guard observers.isEmpty else { return }
+        // Someone may have unlocked the Mac by hand while Knurl was closed.
+        if !Session.isLocked { seenUnlocked() }
+        let center = DistributedNotificationCenter.default()
+        observers.append(center.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.lockedAt = ProcessInfo.processInfo.systemUptime
+        })
+        observers.append(center.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.seenUnlocked()
+        })
+    }
+
+    /// The Mac is unlocked, whoever did it. The next time it is locked, a tap may try again.
+    func seenUnlocked() {
+        if isSpent { isSpent = false }
+    }
+
+    /// A new password was given, or the feature was switched off: what happened before no longer says anything.
+    func startOver() {
+        seenUnlocked()
+        note(failed: false)
+    }
+
+    /// A try is over and the Mac is still locked. If anything was typed, that was the one try for this lock.
+    func leftLocked(typed: Bool) {
+        busy = false
+        if typed { isSpent = true }
+        note(failed: true)
+        Log.add(.action, "unlock: the Mac is still locked" + (typed ? "; nothing more is typed until it has been unlocked" : ""))
+    }
+
+    func unlock() {
+        guard !busy, Session.isLocked else { return }
+        guard !isSpent else {
+            Log.add(.action, "unlock: not typing again until the Mac has been unlocked by hand")
+            return
+        }
+        guard Session.isOnScreen else {
+            Log.add(.action, "unlock: another user has the screen")
+            return
+        }
+        guard AXIsProcessTrusted() else {
+            Log.add(.action, "unlock: needs Accessibility access")
+            return note(failed: true)
+        }
+        guard let password = LoginPassword.read(), !password.isEmpty else {
+            Log.add(.action, "unlock: no password that this copy of Knurl can read")
+            return note(failed: true)
+        }
+        busy = true
+        Session.wake()
+        // The lock screen takes a moment to come up, and a display that was dark swallows the first keys.
+        let wait = max(0.6, 1.5 - (now - lockedAt))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
+            attempt(password, by: Route.allCases, typedAny: false)
+        }
+    }
+
+    private func attempt(_ password: String, by routes: [Route], typedAny: Bool) {
+        guard Session.isLocked else {
+            // Unlocked some other way in the meantime.
+            busy = false
+            return
+        }
+        guard let route = routes.first else { return leftLocked(typed: typedAny) }
+        var sent = 0
+        // One event carries twenty characters at most. The space bar is only what carries them.
+        let whole = password.typingChunks(atMost: 20).allSatisfy { Self.press(49, $0, by: route, sent: &sent) }
+        guard whole else {
+            guard sent == 0 else { return cutShort() }
+            let inFront = route == .keyboard ? "; in front: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nothing")" : ""
+            Log.add(.action, "unlock: no way in by the \(route.rawValue)" + inFront)
+            return attempt(password, by: Array(routes.dropFirst()), typedAny: typedAny)
+        }
+        // The Return goes separately, after the run loop has turned: only then does macOS say afresh what is in
+        // front. A password that went astray after all is then at least not handed in.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pause) { [self] in
+            var returned = 0
+            guard Self.press(36 /* Return */, by: route, sent: &returned) else { return cutShort() }
+            Log.add(.action, "unlock: typed by way of the \(route.rawValue)")
+            settle(after: route, password, then: Array(routes.dropFirst()), by: now + Self.patience)
+        }
+    }
+
+    /// The typing stopped part of the way. If the Mac is no longer locked, someone got in another way and nothing
+    /// is owed. If it is, part of a password sits in the field, and anything typed after it would be a wrong
+    /// password of Knurl's own making: the try ends here.
+    private func cutShort() {
+        if Session.isLocked { leftLocked(typed: true) } else { busy = false }
+    }
+
+    /// Waits for the lock screen to let the user in, and takes the next way if it does not.
+    private func settle(after route: Route, _ password: String, then rest: [Route], by deadline: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in
+            if !Session.isLocked {
+                busy = false
+                note(failed: false)
+                Log.add(.action, "unlock: unlocked by way of the \(route.rawValue)")
+            } else if now < deadline {
+                settle(after: route, password, then: rest, by: deadline)
+            } else {
+                attempt(password, by: rest, typedAny: true)
+            }
+        }
+    }
+
+    private func note(failed: Bool) {
+        guard failed != lastFailed else { return }
+        lastFailed = failed
+        defaults.set(failed, forKey: Self.failedKey)
+    }
+
+    /// Sends one key, down and up, carrying `characters` if it has any. False, with nothing more sent, once the
+    /// Mac is no longer locked, another user has the screen, or a keyboard's keys would land in an app.
+    private static func press(_ key: CGKeyCode, _ characters: [UniChar] = [], by route: Route, sent: inout Int) -> Bool {
+        let lockScreen = Session.lockScreenProcess
+        if route == .lockScreen, lockScreen == nil { return false }
+        let source = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            guard Session.isLocked, Session.isOnScreen, route == .lockScreen || Session.lockScreenIsInFront,
+                  let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { return false }
+            event.flags = []
+            if down, !characters.isEmpty { event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters) }
+            if route == .lockScreen, let lockScreen { event.postToPid(lockScreen) } else { event.post(tap: .cghidEventTap) }
+            sent += 1
+        }
+        return true
+    }
+}

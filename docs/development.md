@@ -1,0 +1,92 @@
+# Development
+
+Knurl is a Swift package with no dependencies. The Xcode Command Line Tools (`xcode-select --install`) with Swift 5.10 or newer are enough: there is no Xcode project, and Xcode itself is not needed.
+
+Where things live, and what to read before changing them, is in [CONTEXT.md](../CONTEXT.md) at the top of the repository and in the `CONTEXT.md` of each folder.
+
+## Build and run
+
+```sh
+./Scripts/test.sh              # the recognizers' unit tests
+./Scripts/build-app.sh         # release build:  dist/Knurl.app
+./Scripts/build-app.sh --dev   # debug build with the developer tools:  dist/Knurl Dev.app
+./Scripts/make-dmg.sh          # disk image:  dist/Knurl-<version>.dmg
+```
+
+The scripts can be run from any directory. Start the app with `open dist/Knurl.app`. It has no Dock icon: look for the trackpad glyph in the menu bar.
+
+- The version comes from the `VERSION` file. The bundle identifier defaults to `com.shameer.knurl`; set `BUNDLE_ID` to change it.
+- The dev build is a separate app with its own bundle identifier (`<bundle id>.dev`), so its settings and permissions stay apart from the release app.
+- `./Scripts/build-app.sh --universal` builds arm64 and x86_64 separately and joins them with `lipo`. The default is the architecture of the Mac you build on. The x86_64 half has not been run on an Intel Mac.
+- The release build fails if the binary contains any of the developer tools.
+- The icon is drawn in code. `swift Scripts/make-icon.swift` rewrites `Resources/AppIcon.icns`.
+- `swift test` on its own cannot find Swift Testing when only the Command Line Tools are installed. `Scripts/test.sh` points it at the copy inside them.
+
+## Developer tools
+
+These exist only in dev builds. They are compiled behind `#if DEBUG`, live in `Sources/Knurl/Dev`, and the release build checks that none of them reached its binary.
+
+- **Debug console.** A window that opens at launch and from the menu bar item: what the trackpad reports, what the recognizer decided, and every output on a button.
+- **Gesture simulator.** Scripted fingers that run through the recognizer and the real router, so everything after the trackpad can be exercised without touching it.
+- **Self-test.** `--selftest` plays scripted gestures and checks that volume, brightness and the keyboard backlight actually move, then puts them back. It also checks that the microphone's mute switch can be written (it writes back the value it read) and that the system calls for monitor control are there. It opens Calculator through Open App, hides it, brings it back and quits it, then puts the app that was in front back in front; that part is skipped if Calculator is already open. And it opens the motion sensor, counts its reports, and listens again without switching it on to confirm it was left off. Last come the checks that disturb nothing, which `--selftest --quiet` runs alone: which copies a newly opened Knurl asks to quit, that the Mac reads as unlocked, which actions may run at the lock screen, and the keychain with a made-up word, both as this build's own item and as one that another program saved.
+- **Snapshots.** `--snapshot` renders the app's views to PNG files without showing a window.
+- **Touch recording and replay.** The dev build keeps the last minute or so of touches. "Copy diagnostic report" in the console saves them to `~/Library/Logs/Knurl`, and `--replay <file>` plays a saved recording through a fresh recognizer and prints every decision with its reason. This is how a misfire gets reproduced and how a threshold change gets checked against real touches.
+- **Listen mode.** `--listen <seconds>` watches the real trackpad and prints what the recognizer would do, without doing any of it: no level changes, no action runs. Leave it running during ordinary work to count false triggers.
+- **Motion probe.** `--motion <seconds>` switches the motion sensor on and prints its rate, gaps, noise, processor cost, every knock and every tap. `--csv <file>` also saves the raw samples, `--motion --replay <file>` runs a saved file through the detector, and `--passive` listens without switching the sensor on, which is how to tell whether something else has it on.
+- **Tap journal.** Every tap, and every run of two or more knocks that was turned down, gets a line in `~/Library/Logs/Knurl/palm-taps-journal.txt`: the time, the strengths and the reason. No samples, and no single knocks, which would be a record of every key press. It is what the tap rules get tuned on. Delete it whenever you like.
+- **Overlay journal.** Each time the level meter or a toast shows, Knurl writes down whether macOS said it could be seen: a line in `~/Library/Logs/Knurl/overlay-journal.txt`, with nothing about what was on the screen. It exists because of a macOS habit that made the overlay vanish over full-screen apps: when a full-screen space closes while the overlay's window is hidden, the window is left on one space and never returns to the spaces that were already there. Knurl checks for that each time it shows the overlay and makes a new window on the spot. `--selftest --overlay` does the whole thing for real: it shows a toast, puts two windows of its own into full screen, closes one, and checks that the toast still shows over the other. It takes about fifteen seconds and switches spaces, so run it when you are not in the middle of something.
+- **Trying a look.** `--glass-pad` puts the trackpad drawing on Liquid Glass. The app draws the trackpad's zones as `glow`; `--pad-style <name>` draws them in one of the fourteen other styles that were tried, and `--snapshot <folder> pad-` renders them side by side. [Design](design.md) names them.
+- **Glossary.** `--glossary` prints the project's vocabulary as Markdown. [glossary.md](glossary.md) is a copy of it.
+- **One thing at a time.** `--show settings`, `tour`, `fit`, `taps`, `console` or `meter` starts the app with only that on screen, for looking at a design change. `fit` is the tour opened at its hand-fitting page, `taps` at its page for taps beside the trackpad.
+
+```sh
+DEV="dist/Knurl Dev.app/Contents/MacOS/Knurl"
+"$DEV" --selftest                         # moves volume, brightness and backlight a little, then restores them; switches spaces
+"$DEV" --selftest --quiet                 # only the checks that disturb nothing
+"$DEV" --selftest --overlay               # only the overlay: three toasts, and a test window in full screen
+"$DEV" --selftest --tour                  # only the tour's page for taps: opens it for a few seconds, runs nothing
+"$DEV" --snapshot /tmp/knurl-shots hud    # optional name prefixes; --light or --both for appearance
+"$DEV" --listen 60                        # dry run on real touches; saves them for --replay
+"$DEV" --replay ~/Library/Logs/Knurl/touches-<date>.txt
+"$DEV" --glossary > docs/glossary.md
+"$DEV" --motion 10                        # ten seconds of the motion sensor: rate, noise, knocks, taps
+open "dist/Knurl Dev.app" --args --show meter   # the level meter, left up until the next slide ends
+```
+
+A copy of Knurl that is opened asks every other copy to quit, because two would handle every gesture twice. `--snapshot`, `--glossary` and `--selftest --quiet` are safe beside a running copy. The full `--selftest` stops the motion sensor, which a running copy shares.
+
+## Keeping permissions across rebuilds
+
+macOS ties the Accessibility permission, and the keychain item behind unlocking with a tap, to the app's code signature. By default the app is ad-hoc signed, and an ad-hoc signature changes with every build. After a rebuild System Settings can still show Knurl switched on while the new build has no access, and then there is nothing left to switch on. **Grant access** in Knurl's settings clears that old entry and asks again, so nothing has to be removed by hand.
+
+A certificate of your own ends that, because every build then counts as the same app:
+
+1. Open Keychain Access. In the menu bar choose Keychain Access, Certificate Assistant, Create a Certificate.
+2. Name it `Knurl Signing`, exactly. Set Identity Type to Self-Signed Root and Certificate Type to Code Signing. Click Create.
+3. Build as usual. The script finds the certificate by its name. The first time, macOS asks whether `codesign` may use the new key: choose Always Allow. If nobody answers within 45 seconds the build is signed ad-hoc as before.
+4. Grant accessibility once more. From then on it survives rebuilds.
+
+`SIGN_ID` names any other identity. With it the script also turns on the hardened runtime and asks for a secure timestamp, which needs a network connection.
+
+The app and the dev build are two apps to macOS, with their own settings and permissions.
+
+## The pictures in the README
+
+Every picture in `docs/images` is drawn by the app's own views, so none of them can drift from what the app shows.
+
+```sh
+swift build
+python3 Scripts/readme-images.py .build/debug/Knurl
+```
+
+The script needs Pillow (`pip install pillow`). It renders the views off screen with `--snapshot`, rounds their corners and puts the frames of the slide at the top of the README together. Off screen there is no Liquid Glass, so the pictures show the meter, the labels and the buttons in their plain form, the one macOS 14 and 15 get. The frames are in `Sources/Knurl/Dev/ReadmeShots.swift`, and the sheet of styles is `readme-styles` in `Sources/Knurl/Dev/PadStyleSheet.swift`.
+
+## Releasing
+
+1. Set the new version in `VERSION` and add its section to [CHANGELOG.md](../CHANGELOG.md).
+2. Change the file name in the README's Install section to match.
+3. Run `./Scripts/test.sh`, and `--selftest --quiet` from a dev build.
+4. From a clean clone, run `./Scripts/make-dmg.sh`. It builds the release app first.
+5. Tag the commit `v<version>` and attach `dist/Knurl-<version>.dmg` to a GitHub release with that section of the changelog as its notes.
+
+The disk image is for the architecture of the Mac that built it, and it is not notarized.

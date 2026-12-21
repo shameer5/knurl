@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/shameer5/knurl/security/advisories/new
+    about: Anything that touches the password or the lock screen. Reported privately.

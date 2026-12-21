@@ -1,0 +1,190 @@
+#!/bin/bash
+# Turns the SwiftPM build into a signed app bundle. The Command Line Tools are enough; no Xcode needed.
+#
+#   ./Scripts/build-app.sh               release build -> dist/Knurl.app
+#   ./Scripts/build-app.sh --dev         debug build with the developer tools -> dist/Knurl Dev.app
+#   ./Scripts/build-app.sh --universal   arm64 + x86_64 in one binary (default: this Mac's architecture)
+#
+#   BUNDLE_ID   bundle identifier, default com.shameer.knurl. --dev appends ".dev", so the dev app
+#               keeps its own settings and permissions.
+#   SIGN_ID     code-signing identity. Default: the identity named "Knurl Signing" if your keychain has one,
+#               otherwise "-" (ad-hoc). With a signature that stays the same from build to build, macOS keeps
+#               the Accessibility permission across rebuilds. docs/development.md, "Keeping permissions across rebuilds".
+#
+# No entitlements file: the app is not sandboxed. It loads private frameworks with dlopen and uses an
+# event tap, and the sandbox forbids both.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+DEV=0
+UNIVERSAL=0
+for arg in "$@"; do
+    case "$arg" in
+        --dev) DEV=1 ;;
+        --universal) UNIVERSAL=1 ;;
+        *) echo "usage: ./Scripts/build-app.sh [--dev] [--universal]" >&2; exit 2 ;;
+    esac
+done
+
+BUNDLE_ID="${BUNDLE_ID:-com.shameer.knurl}"
+# A certificate you made yourself is only good for telling macOS that two builds are the same app.
+LOCAL_ID="Knurl Signing"
+if [[ -z "${SIGN_ID:-}" ]]; then
+    if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$LOCAL_ID\""; then SIGN_ID="$LOCAL_ID"; else SIGN_ID="-"; fi
+fi
+if [[ $DEV == 1 ]]; then
+    CONFIG=debug
+    NAME="Knurl Dev"
+    BUNDLE_ID="$BUNDLE_ID.dev"
+else
+    CONFIG=release
+    NAME="Knurl"
+fi
+VERSION=0.1.0
+if [[ -f VERSION ]]; then VERSION="$(tr -d '[:space:]' < VERSION)"; fi
+BUILD="$(date -u +%Y%m%d.%H%M%S)"
+APP="$ROOT/dist/$NAME.app"
+
+# 1. Build.
+if [[ $UNIVERSAL == 1 ]]; then
+    # `swift build --arch arm64 --arch x86_64` needs Xcode. Without it: one build per triple, joined with lipo.
+    SLICES=()
+    for arch in arm64 x86_64; do
+        triple="$arch-apple-macosx14.0"
+        scratch="$ROOT/.build/universal/$arch"
+        echo "==> swift build -c $CONFIG ($arch)"
+        if ! swift build -c "$CONFIG" --product Knurl --triple "$triple" --scratch-path "$scratch"; then
+            echo "build-app: this toolchain could not build $triple, so there is no universal binary." >&2
+            echo "build-app: run without --universal for a build that runs on this Mac's architecture." >&2
+            exit 1
+        fi
+        SLICES+=("$(swift build -c "$CONFIG" --triple "$triple" --scratch-path "$scratch" --show-bin-path)/Knurl")
+    done
+    BUILT="$ROOT/.build/universal/Knurl"
+    lipo -create "${SLICES[@]}" -output "$BUILT"
+else
+    echo "==> swift build -c $CONFIG"
+    swift build -c "$CONFIG" --product Knurl
+    BUILT="$(swift build -c "$CONFIG" --show-bin-path)/Knurl"
+fi
+
+# 2. Guard. The developer tools sit behind `#if DEBUG`: a release binary must contain none of these
+#    strings, and a dev binary all of them. Keep at least one marker longer than 15 bytes: the optimizer
+#    stores shorter literals inline, where `strings` cannot see them. In an optimized build "--snapshot"
+#    is only found through Snapshot's usage line, and "--selftest" and "--glossary" not at all.
+MARKERS=(--selftest --snapshot --glossary --glass-pad "Knurl Debug Console" "raw samples saved to" "palm-taps-journal.txt" "overlay-journal.txt")
+STRINGS="$(strings -a "$BUILT")"
+BAD=0
+for marker in "${MARKERS[@]}"; do
+    if grep -q -F -- "$marker" <<<"$STRINGS"; then present=1; else present=0; fi
+    if [[ $present != "$DEV" ]]; then
+        BAD=1
+        if [[ $DEV == 1 ]]; then
+            echo "build-app: the dev binary has no \"$marker\"; the developer tools were not compiled in." >&2
+        else
+            echo "build-app: the release binary contains \"$marker\"; developer tools must stay behind #if DEBUG." >&2
+        fi
+    fi
+done
+if [[ $BAD == 1 ]]; then
+    echo "build-app: stopping; nothing was packaged." >&2
+    exit 1
+fi
+
+# 3. Assemble the bundle.
+if [[ ! -f Resources/AppIcon.icns ]]; then
+    echo "==> Drawing the icon"
+    swift "$ROOT/Scripts/make-icon.swift"
+fi
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BUILT" "$APP/Contents/MacOS/Knurl"
+if [[ $DEV == 0 ]]; then
+    # Debug symbols name the folder the app was built in. Drop them; function names stay for crash logs.
+    strip -S -no_code_signature_warning "$APP/Contents/MacOS/Knurl"
+fi
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+printf 'APPL????' > "$APP/Contents/PkgInfo"
+cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>$NAME</string>
+    <key>CFBundleExecutable</key>
+    <string>Knurl</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>$BUNDLE_ID</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>$NAME</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>$BUILD</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+</dict>
+</plist>
+EOF
+
+# 4. Sign. The hardened runtime and a secure timestamp only mean something with a real identity.
+SIGN_ARGS=(--force --sign "$SIGN_ID" --identifier "$BUNDLE_ID")
+if [[ "$SIGN_ID" != "-" && "$SIGN_ID" != "$LOCAL_ID" ]]; then SIGN_ARGS+=(--options runtime --timestamp); fi
+echo "==> codesign"
+if [[ "$SIGN_ID" == "$LOCAL_ID" ]]; then
+    # The first time, macOS asks whether codesign may use the key. Nobody may be there to answer, so the wait
+    # is bounded, and without an answer the build is signed ad-hoc as before.
+    codesign "${SIGN_ARGS[@]}" "$APP" &
+    SIGNING=$!
+    ( sleep 45; kill "$SIGNING" 2>/dev/null ) &
+    WATCH=$!
+    if wait "$SIGNING"; then
+        kill "$WATCH" 2>/dev/null || true
+    else
+        kill "$WATCH" 2>/dev/null || true
+        echo "build-app: could not sign with \"$LOCAL_ID\" (was the keychain's question answered with Always Allow?). Signing ad-hoc." >&2
+        SIGN_ID="-"
+        codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+    fi
+else
+    codesign "${SIGN_ARGS[@]}" "$APP"
+fi
+
+# 5. Check, then report.
+plutil -lint "$APP/Contents/Info.plist"
+codesign --verify --deep --strict --verbose=2 "$APP"
+
+echo
+echo "Bundle:        $APP"
+echo "Version:       $VERSION ($BUILD)"
+echo "Bundle id:     $BUNDLE_ID"
+echo "Architecture:  $(lipo -archs "$APP/Contents/MacOS/Knurl")"
+echo "Size:          $(du -sh "$APP" | cut -f1 | tr -d ' ')"
+if [[ "$SIGN_ID" == "-" ]]; then
+    echo "Signed:        ad-hoc"
+    echo
+    echo "Note: macOS ties the Accessibility permission to the code signature, and an ad-hoc signature changes"
+    echo "with every build. After a rebuild, click Grant access in the app's settings: it clears the old entry and"
+    echo "asks again. A certificate named \"$LOCAL_ID\" in your keychain ends that; docs/development.md says how to make one."
+else
+    echo "Signed:        $SIGN_ID"
+fi

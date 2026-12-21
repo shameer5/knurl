@@ -1,0 +1,22 @@
+# Security
+
+Knurl watches the trackpad, can send keys, and, if you switch unlocking on, keeps your login password in the keychain and types it at the lock screen. Problems in any of that matter more than an ordinary bug.
+
+## Reporting
+
+Please report privately, not in a public issue: on this repository's Security tab, choose "Report a vulnerability". Say what you did, what happened, and on which Mac and macOS version. You will get an answer there.
+
+Only the latest release is supported.
+
+## What counts
+
+- The password being typed anywhere but the lock screen of your own session, or being readable by another app or another copy of Knurl without the keychain asking.
+- A way to make Knurl type the password over and over, or to make it act while the Mac is locked beyond mute, play or pause, and next and previous track.
+- Anything from the motion sensor or the trackpad leaving the Mac, or being stored by the app you download. The developer build records both to files when asked; that is what it is for.
+- A gesture or a setting that makes Knurl run something its owner did not choose.
+
+## What is by design
+
+- **Three taps are not a secret.** With unlocking on, anyone who can touch the Mac while it is awake can unlock it. The app says so before the feature can be switched on, and [Unlocking with a tap](docs/unlock.md) explains the guards around it.
+- **Not sandboxed, not notarized.** Knurl loads private frameworks and uses an event tap, and the sandbox forbids both. Releases are ad-hoc signed, so check where a copy came from, or build it yourself.
+- **Accessibility access is broad.** macOS has no narrower permission for swallowing a click or sending a media key.

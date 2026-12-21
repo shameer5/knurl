@@ -1,0 +1,45 @@
+# Unlocking with a tap
+
+At the lock screen, three taps on the case make Knurl type your login password. It is off unless you switch it on in Settings, Gestures, Palm rests, and type your login password there.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/unlock-warning-dark.png">
+    <img src="images/unlock-warning-light.png" width="440" alt="The warning shown before unlocking is switched on: three taps are not a secret">
+  </picture>
+</p>
+
+## What it costs
+
+Three taps are not a secret. With this on, anyone who can touch the Mac while it is awake can unlock it. Use it only where you would leave the Mac unlocked anyway.
+
+## How it works
+
+Knurl keeps the password in your login keychain, in an item that only this copy of Knurl reads without the keychain asking you. At the lock screen a triple tap makes it type the password and Return.
+
+## What keeps the password out of the wrong place
+
+- Knurl types only while macOS says the Mac is locked and your own session has the screen, and checks again before every key.
+- The keys go straight to the lock screen's own process, where no other app can receive them. Only if that leaves the Mac locked for three seconds are they sent the way a keyboard sends them, never the other way round, and then only while the lock screen is in front.
+- The Return that hands the password in follows a moment after it, once all of that has been asked again.
+- After a try that left the Mac locked, nothing more is typed until the Mac has been unlocked, so a wrong password is not typed over and over. Quitting Knurl does not lift that. One try may type the password twice, once each way, so a wrong password costs two failed attempts.
+- The keychain is never allowed to put up a question at the lock screen, where nobody could see it.
+- Switching the feature off, switching the taps off, or resetting Knurl's settings removes the password from the keychain. Turning Knurl off from its menu bar icon keeps it. Deleting the app does not remove it: switch the feature off first, or delete "Knurl (unlock with a triple tap)" in Keychain Access.
+
+## What it does not do
+
+- It does not wake a dark screen. The motion sensor is off while the screen sleeps, so touch a key first and wait a second.
+- It does nothing while another user has the screen.
+- It does not work at the login window after a restart, where Knurl is not running yet.
+- If your macOS does not take keys sent straight to the lock screen, unlocking takes about four seconds, because the keyboard's way is only ever second.
+- A rebuilt copy of Knurl cannot read what an earlier build saved, unless both were signed with your own certificate. Settings says so, and the password has to be typed in again. [Development](development.md#keeping-permissions-across-rebuilds) says how to sign with one.
+
+## Not proven yet
+
+It has not been run at a real lock screen. Two things are open: whether the motion sensor still reports there, and whether macOS takes the password from either of the two ways Knurl sends it. No automated check can find out without locking the Mac.
+
+One part has been seen at a real lock screen: with the Mac locked, Knurl read it as locked.
+
+What is checked: the keychain round trip, that a copy of the app which did not save the password is refused without a question, that the lock state reads as unlocked when it is, and which actions may run while the Mac is locked.
+
+If you find a way past any of the guards above, please report it privately: see [SECURITY.md](../SECURITY.md).

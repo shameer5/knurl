@@ -1,0 +1,253 @@
+import AppKit
+import KnurlCore
+import SwiftUI
+
+// The few pieces of Settings that the system does not supply.
+
+extension SettingsRootView {
+    /// A tiny trackpad with one zone marked, drawn like the menu bar icon.
+    struct ZoneGlyph: View {
+        let zone: PadZone
+        /// Whether the zone does anything; an idle zone is marked in grey.
+        var isOn = true
+
+        var body: some View {
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .strokeBorder(Theme.Palette.textTertiary, lineWidth: 1.25)
+                .overlay(alignment: alignment) {
+                    RoundedRectangle(cornerRadius: 1.25, style: .continuous)
+                        .fill(isOn ? Theme.Palette.accent : Theme.Palette.textTertiary)
+                        .frame(width: mark.width, height: mark.height)
+                        .padding(3)
+                }
+                .frame(width: 22, height: 14)
+                .accessibilityHidden(true)
+        }
+
+        private var mark: CGSize {
+            switch zone {
+            case let .edge(edge): edge.isVertical ? CGSize(width: 2.5, height: 8) : CGSize(width: 16, height: 2.5)
+            case .corner: CGSize(width: 4.5, height: 4.5)
+            }
+        }
+
+        private var alignment: Alignment {
+            switch zone {
+            case .edge(.left): .leading
+            case .edge(.right): .trailing
+            case .edge(.top): .top
+            case .edge(.bottom): .bottom
+            case .corner(.topLeft): .topLeading
+            case .corner(.topRight): .topTrailing
+            case .corner(.bottomLeft): .bottomLeading
+            case .corner(.bottomRight): .bottomTrailing
+            }
+        }
+    }
+}
+
+extension SettingsRootView {
+    /// A tiny trackpad with two or three dots beside it: that many taps on the case.
+    struct PalmGlyph: View {
+        let count: PalmCount
+        var isOn = true
+
+        var body: some View {
+            HStack(spacing: 2.5) {
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .strokeBorder(Theme.Palette.textTertiary, lineWidth: 1.25)
+                    .frame(width: 11, height: 10)
+                VStack(spacing: 1.5) {
+                    ForEach(0..<count.rawValue, id: \.self) { _ in
+                        Circle()
+                            .fill(isOn ? Theme.Palette.accent : Theme.Palette.textTertiary)
+                            .frame(width: 3, height: 3)
+                    }
+                }
+            }
+            .frame(width: 22, height: 14)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// The knocks of the latest try as bars, against a line that marks how hard a knock has to be.
+    /// A bar that stays under the line was felt and was too soft to count.
+    struct KnockBars: View {
+        /// Each as many times as hard as a knock has to be.
+        let knocks: [Double]
+        private static let slots = 4
+        private static let tall: CGFloat = 28
+        /// How far up the line is that a knock has to reach.
+        private static let lineAt = 0.3
+
+        var body: some View {
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(0..<Self.slots, id: \.self) { index in
+                    let strength = index < knocks.count ? knocks[index] : nil
+                    Capsule()
+                        .fill(strength.map { $0 >= 1 ? AnyShapeStyle(Theme.Palette.accent) : AnyShapeStyle(.secondary) } ?? AnyShapeStyle(.quaternary))
+                        .frame(width: 6, height: Self.tall * (strength.map(Self.height) ?? 0.14))
+                }
+            }
+            .frame(height: Self.tall, alignment: .bottom)
+            .background(alignment: .bottom) {
+                Rectangle().fill(.tertiary).frame(height: 1).padding(.horizontal, -4).padding(.bottom, Self.tall * Self.lineAt)
+            }
+            .animation(Theme.Motion.reduced ? nil : .snappy(duration: 0.18), value: knocks)
+            .accessibilityHidden(true)
+        }
+
+        /// Each doubling of strength is the same step up; sixteen times the least knock fills the bar.
+        static func height(_ strength: Double) -> Double {
+            (lineAt + (1 - lineAt) * log2(max(strength, 0.01)) / 4).clamped(to: 0.14...1)
+        }
+    }
+
+    /// Says what unlocking with a tap gives up, and takes the login password if the user still wants it.
+    struct UnlockSheet: View {
+        /// True once the password is in the keychain.
+        let done: (Bool) -> Void
+        var save: (String) -> Bool = { LoginPassword.save($0) }
+        @State private var password = ""
+        @State private var refused = false
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Label {
+                    Text("Unlock this Mac with three taps?")
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                }
+                .font(.headline)
+                Text("Three taps are not a secret. With this on, anyone who can touch this Mac can unlock it by tapping "
+                     + "the case three times. Use it only where you would leave the Mac unlocked anyway.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Knurl keeps your login password in your keychain and types it at the lock screen. It stays on "
+                     + "this Mac, and switching this off removes it.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                SecureField("Login password", text: $password)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(turnOn)
+                if refused {
+                    Text("The keychain would not keep it.").foregroundStyle(.red)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { done(false) }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Turn On", action: turnOn)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(password.isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 440)
+        }
+
+        private func turnOn() {
+            guard !password.isEmpty else { return }
+            if save(password) { done(true) } else { refused = true }
+        }
+    }
+
+    /// A slider that snaps to `step` and stays inside `range`, with its value read out beside it.
+    struct LevelSlider: View {
+        @ObservedObject var store: SettingsStore
+        let title: String
+        let caption: String
+        let keyPath: WritableKeyPath<KnurlSettings, Double>
+        let range: ClosedRange<Double>
+        let step: Double
+        let format: String
+
+        var body: some View {
+            let value = Binding(
+                get: { store.settings[keyPath: keyPath].clamped(to: range) },
+                set: { store.settings[keyPath: keyPath] = (($0 / step).rounded() * step).clamped(to: range) })
+            let readout = String(format: format, value.wrappedValue)
+            LabeledContent {
+                Slider(value: value, in: range)
+                    .frame(width: 168)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(readout)
+                Text(readout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .trailing)
+            } label: {
+                Text(title)
+                Text(caption)
+            }
+        }
+    }
+}
+
+/// A system menu where the pointer is, for picking what a zone on the drawing does.
+enum PopUpMenu {
+    struct Entry {
+        var title: String
+        var symbol: String
+        var isOn: Bool
+        var pick: () -> Void
+    }
+
+    /// `nil` in the list is a separator.
+    static func show(_ entries: [Entry?]) {
+        let menu = make(entries)
+        // On the next turn of the run loop, once the click that asked for the menu is over.
+        DispatchQueue.main.async { menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+    }
+
+    private static func make(_ entries: [Entry?]) -> NSMenu {
+        let menu = NSMenu()
+        for entry in entries {
+            guard let entry else {
+                menu.addItem(.separator())
+                continue
+            }
+            let item = NSMenuItem(title: entry.title, action: #selector(Runner.run(_:)), keyEquivalent: "")
+            item.target = runner
+            item.representedObject = entry.pick
+            item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+            item.state = entry.isOn ? .on : .off
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    #if DEBUG
+    /// Choosing an item runs its closure, which has to survive the trip through the menu item.
+    static func selfCheck() {
+        var picked = ""
+        let menu = make([Entry(title: "One", symbol: "circle", isOn: true) { picked += "1" }, nil,
+                         Entry(title: "Two", symbol: "circle", isOn: false) { picked += "2" }])
+        assert(menu.items.map(\.isSeparatorItem) == [false, true, false])
+        assert(menu.items[0].state == .on && menu.items[2].state == .off)
+        menu.performActionForItem(at: 2)
+        menu.performActionForItem(at: 0)
+        assert(picked == "21", "menu items ran \"\(picked)\", expected \"21\"")
+    }
+    #endif
+
+    private static let runner = Runner()
+
+    private final class Runner: NSObject {
+        @objc func run(_ item: NSMenuItem) {
+            (item.representedObject as? () -> Void)?()
+        }
+    }
+}
+
+extension EdgeTarget {
+    /// The order a menu lists them in; `nil` is a separator before "Off".
+    static var menuOrder: [EdgeTarget?] { allCases.filter { $0 != .off } + [nil, .off] }
+}
+
+extension CornerAction.Kind {
+    /// The order a menu lists them in; `nil` is a separator. The two that ask for a detail sit together, "Nothing" last.
+    static var menuOrder: [CornerAction.Kind?] {
+        let needsDetail = allCases.filter { $0.action() == nil }
+        return allCases.filter { $0 != .none && !needsDetail.contains($0) } + [nil] + needsDetail + [nil, CornerAction.Kind.none]
+    }
+}

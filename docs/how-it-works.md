@@ -1,0 +1,102 @@
+# How it works
+
+Knurl has two inputs, the trackpad and the motion sensor, and one place where a gesture becomes an effect. This page follows each path, then lists every rule that stands between a stray touch and an action.
+
+## The path of a touch
+
+```
+trackpad
+   |  contact frames (private MultitouchSupport framework)
+   v
+MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit tested
+                          |  slide began / changed / ended, corner triggered
+                          v
+                     GestureRouter
+                          |--> SystemLevels   volume, display brightness, keyboard backlight
+                          |--> Actions        what a corner does
+                          |--> HUD            the on-screen meter and corner label
+                          '--> Haptics        the trackpad's actuator
+```
+
+1. `MultitouchBridge` asks the private MultitouchSupport framework for contact frames: the position, state and size of every finger on the trackpad, many times a second. A frame whose numbers make no sense is dropped whole.
+2. `GestureEngine` in `KnurlCore` decides what those frames mean. It is pure: frames and timestamps go in, events come out, so the tests replay synthetic touches without a trackpad. One of them feeds it random fingers while the settings change underneath and checks that every slide begins once, ends once and was earned.
+3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, runs corner actions, drives the HUD and fires haptics.
+4. A click tap (`ClickTap`, a `CGEventTap`) lets the engine swallow clicks that land in an active corner. The tap needs Accessibility, and so does sending media keys and shortcuts.
+
+`SystemLevels` reaches each level its own way: CoreAudio for volume, the private DisplayServices framework for the brightness of Apple's displays, DDC/CI through IOKit's private IOAVService calls for other monitors, and the private CoreBrightness framework for the keyboard backlight.
+
+The private frameworks are loaded with `dlopen` and their symbols are looked up by name, so a symbol that disappears in a future macOS disables one feature instead of stopping the app from launching.
+
+## The path of a tap on the case
+
+```
+motion sensor   accelerometer and gyroscope, 800 samples a second each (IOKit HID)
+   v
+MotionSensor --> MotionPairer --> KnockDetector --> PalmTapRecognizer     KnurlCore, unit tested
+                                                         |  double tap or triple tap
+                                                         v
+                                   PalmTaps: was a key, a button or the trackpad involved?
+                                                         v
+                                                    GestureRouter --> Actions
+```
+
+`MotionSensor` opens the two sensors as HID devices and asks their driver for a report every 1.25 ms. `MotionPairer` lines the two streams up by a stamp both carry. `KnockDetector` finds knocks: a jump in acceleration within 5 ms that stands above the background and above the ringing of the knock before. `PalmTapRecognizer` counts them: two in a row are a double tap, three a triple tap.
+
+Every number in them was measured. The [glossary](glossary.md#what-the-motion-sensor-says) has the measurements under "What the motion sensor says".
+
+## Smaller pieces
+
+- `HandFit` in `KnurlCore` watches raw frames for slides along an edge and turns three of them into an edge width and a palm cut-off.
+- `DDCMessage` in `KnurlCore` builds and checks the bytes a monitor is sent and answers with.
+- `TickGate` in `KnurlCore` decides when a slide ticks: once for each tenth it crosses and once on reaching either end.
+- `ShortcutsApp` lists and runs shortcuts through `/usr/bin/shortcuts`.
+- `Unlock` keeps the login password in the keychain and types it at the lock screen. [Unlocking with a tap](unlock.md) covers it.
+
+## What keeps it from firing by accident
+
+### An edge slide
+
+An edge is where a resting palm, a scroll and an ordinary pointer movement all end up, so a slide has to earn its start. All of these must hold:
+
+- The finger landed inside the edge strip. One that wandered in from the middle is ordinary pointing.
+- It was the only finger on the pad from the moment it landed, and stayed alone for 70 ms. The second finger of a two-finger scroll lands inside that time.
+- It moved briskly along the edge: the activation distance within 0.4 s, and at least twice as far along the edge as across it. A palm creeping along the edge never covers the distance in time.
+- Its contact patch is shorter than the palm cut-off, so finger-sized and not palm-sized.
+- No key was pressed in the last 0.35 s, and no mouse button is held, so typing and dragging are left alone.
+
+### A corner tap
+
+A corner tap has to land and lift inside the corner, alone, quickly and without moving. A finger that was already resting on the pad when a setting changed or the trackpads restarted counts for nothing until it lifts.
+
+### A tap beside the trackpad
+
+Taps beside the trackpad are heard by a sensor that also feels typing, clicking and a cup being put down. Two or three knocks count as a tap only if all of these hold:
+
+- Each knock comes 0.10 to 0.50 s after the one before, and the first after 0.3 s of quiet.
+- After two knocks Knurl waits for a third: 1.6 times the gap between the first two, at most half a second. If nothing is set for a triple tap and unlocking is off, it does not wait, and a double tap answers 0.15 s after its second knock.
+- A third knock keeps step with the first two: slow, slow, quick is not a triple tap. A fourth knock cancels the lot.
+- Each knock stands out from what the case was already doing, so the ringing of one knock is not taken for the next, and on a train the bar rises by itself.
+- A knock with less than a third of the strength of the strongest one is a stray. It is not counted, and it is not held against the tap.
+- The knocks tipped the case, and not in opposite directions. A bump that comes up through the desk lifts the whole Mac and tips nothing.
+- No key, mouse button or trackpad touch from 0.3 s before the first knock on. Typing never counts, and neither does a tap on a corner.
+- The Mac is lying still, not being carried or shifted.
+
+### One gesture, one action
+
+A corner tap also jolts the case, and a corner and a tap on the case can be set to the same thing. Two guards stand between that and a mute that undoes itself: a finger landing on or leaving the trackpad cancels a tap on the case heard at the same moment, and the same action coming from another place within half a second of it is refused, once. The two are compared by when they happened, since a tap on the case is accepted a moment after its last knock.
+
+### While the Mac is locked
+
+A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked.
+
+## The settings behind the rules
+
+| Setting | What it changes | Default |
+|---|---|---|
+| Edge width | How wide the strip along each edge is | 8 mm |
+| Corner size | The side length of the corner zones | 13 mm |
+| Palm cut-off | A touch longer than this is taken for a palm and ignored | 22 mm |
+| Sensitivity | How much of the range a full-length slide covers | 1.00×, all of it |
+| Activation distance | How far a finger must travel along the edge before the slide takes over | 3 mm |
+| Slide mode | Relative (grab anywhere, the level moves by how far you slide) or absolute (where you touch is the level) | Relative |
+| Corner taps | Single or double | Double |

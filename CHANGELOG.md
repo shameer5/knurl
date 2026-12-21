@@ -1,0 +1,25 @@
+# Changelog
+
+What changed in each version of Knurl. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-21
+
+The first version.
+
+### Added
+
+- **Edge sliders.** A one-finger slide along an edge of the trackpad changes the volume, the display brightness or the keyboard backlight. Relative or absolute, with haptic ticks at every 10 %, a meter at the matching screen edge, and a pointer that holds still while you slide.
+- **Corner actions.** A double tap or double click in a corner mutes the sound or the microphone, plays or pauses, skips a track, opens Mission Control, locks the screen, closes the window, presses a recorded keyboard shortcut, opens an app, or runs a shortcut from the Shortcuts app.
+- **Taps beside the trackpad.** Two taps or three on the case run an action each, heard by the Mac's motion sensor. Apple silicon only, and off by default.
+- **Unlocking with a triple tap.** Optional and off by default, behind a warning. The login password is kept in the keychain and typed only at the lock screen.
+- **A tour** that teaches each gesture on the real trackpad, fits the edge width and the palm cut-off to your hand, and fits the tap strength to your taps.
+- **Brightness on the display the pointer is on,** including monitors that are not Apple's, over DDC/CI.
+- **Settings** with a live drawing of the trackpad, built from the system's own controls, with Liquid Glass on macOS 26.
+- **Developer tools** in the dev build only: a debug console, a gesture simulator, a self-test, offscreen snapshots, touch recording and replay, and a motion probe.
+
+### Known gaps
+
+- Unlocking has not been run at a real lock screen, and brightness has not been run against a real external monitor.
+- Tried on one Mac only: a MacBook Air (13-inch, M4) on macOS 26.
+
+[0.1.0]: https://github.com/shameer5/knurl/releases/tag/v0.1.0

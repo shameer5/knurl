@@ -1,0 +1,38 @@
+# Knurl
+
+A macOS menu-bar app. The edges of a MacBook trackpad are sliders, its corners are buttons, and taps on the case beside the trackpad run actions. A Swift package with no dependencies, built with the Xcode Command Line Tools alone. There is no Xcode project.
+
+This file is always loaded and says where you are. [CONTEXT.md](CONTEXT.md) says where to go for a task. The `CONTEXT.md` inside a folder says what to do there. Read the ones the task needs and no others.
+
+## Layout
+
+| Folder | What it is |
+|---|---|
+| `Sources/KnurlCore` | The recognizers. Pure Swift, Foundation only, unit tested |
+| `Sources/Knurl` | The app: input, system controls, UI, and the developer tools |
+| `Tests/KnurlCoreTests` | Swift Testing suites for `KnurlCore` |
+| `Scripts` | Test, build, package, icon, README pictures |
+| `docs` | What the app does and why. Reference, not instructions |
+| `Resources` | The app icon |
+
+`dist/`, `.build/` and `notes/` are working folders and are not in the repository.
+
+## Commands
+
+```sh
+swift build                    # debug build, developer tools included
+./Scripts/test.sh              # unit tests. Plain `swift test` cannot find Swift Testing without Xcode
+./Scripts/build-app.sh         # dist/Knurl.app. Fails if a developer tool reached the binary
+./Scripts/build-app.sh --dev   # dist/Knurl Dev.app
+"dist/Knurl Dev.app/Contents/MacOS/Knurl" --selftest --quiet   # the checks that disturb nothing
+```
+
+## Rules that hold everywhere
+
+- Developer tools live in `Sources/Knurl/Dev` behind `#if DEBUG` and never reach the release build.
+- `KnurlCore` stays pure: no AppKit, no clocks of its own, no globals. A change in behaviour there comes with a test, written first.
+- No dependencies. No network code.
+- A check never locks the screen, sends media keys, runs a real shortcut, toggles the real microphone, or keeps motion sensor samples.
+- Opening Knurl asks every other copy to quit. Beside a copy somebody is using, run only `--snapshot`, `--glossary` and `--selftest --quiet`.
+- Use the words in `docs/glossary.md`. It is generated: edit `Sources/Knurl/Dev/Glossary.swift`, then write it out again with `--glossary`.
+- Thresholds were measured. Change one only with a measurement, and say which Mac it came from.

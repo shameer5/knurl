@@ -1,0 +1,36 @@
+# Contributing
+
+Bug reports, measurements from other Macs and small fixes are all welcome. Knurl has run on one Mac so far, so a report from yours is worth a lot even when nothing is wrong.
+
+## Reporting a problem
+
+Open an issue with the bug form. The things that make a report useful:
+
+- The Mac model, the macOS version and the Knurl version (Settings, General).
+- What you did, what you expected and what happened instead. The [glossary](docs/glossary.md) has names for the places and gestures, which saves a round of questions.
+- For a gesture that misfired or was missed: a diagnostic report from the dev build. In its debug console, Status, "Copy diagnostic report" copies a text report and saves the last minute or so of touches to a file in `~/Library/Logs/Knurl`. Read both before you post them. They hold no password and nothing you typed, but the report lists your Knurl settings, which name the apps and shortcuts your corners use.
+
+Anything that touches the password or the lock screen goes through [SECURITY.md](SECURITY.md), not a public issue.
+
+## Building
+
+```sh
+./Scripts/test.sh              # unit tests
+./Scripts/build-app.sh --dev   # dist/Knurl Dev.app, with the debug console
+```
+
+[Development](docs/development.md) has the rest: the developer tools, signing, and how the pictures in the README are made. [CONTEXT.md](CONTEXT.md) says which folder a change belongs in.
+
+## Changing things
+
+- **Recognizers live in `KnurlCore`** and stay pure: frames and timestamps in, events out, Foundation only. A change in behaviour there comes with a test in `Tests/KnurlCoreTests`, written first and seen to fail.
+- **Developer tools stay out of the product.** Anything for developers goes in `Sources/Knurl/Dev` behind `#if DEBUG`. The release build fails if one leaks into its binary.
+- **A check never disturbs the Mac it runs on.** No locking the screen, no media keys, no real shortcuts, no toggling the real microphone, and nothing from the motion sensor kept on disk.
+- **No dependencies and no network code.**
+- **Thresholds come from measurements.** If you change one, say what you measured and on which Mac. `--listen`, `--replay` and `--motion` in the dev build are there for that.
+- **Comments say why,** not what. Match the code around your change.
+- **A shortcut taken on purpose is marked.** A comment that starts `ponytail:` names a deliberate simplification: where the simple way stops being enough, and what to do then.
+
+## Pull requests
+
+Keep one pull request to one change. Say what you tried by hand and on which Mac, since the automated checks cannot feel a trackpad. Run `./Scripts/test.sh` and `--selftest --quiet` before you open it.

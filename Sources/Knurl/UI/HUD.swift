@@ -1,0 +1,370 @@
+import AppKit
+import KnurlCore
+import SwiftUI
+
+/// What the overlay is showing. Main thread only.
+final class HUDModel: ObservableObject {
+    enum Content: Hashable {
+        case meter(target: EdgeTarget, edge: PadEdge)
+        /// `corner` nil is the middle of the bottom edge.
+        case toast(corner: PadCorner?, symbol: String, label: String)
+    }
+
+    @Published var content: Content?
+    @Published var visible = false
+    @Published var level = 0.0
+    /// How far past an end the finger has pushed; stretches the meter like a rubber band.
+    @Published var overshoot = 0.0
+    @Published var muted = false
+    @Published var available = true
+    /// Menu bar and Dock, so the HUD never sits under them.
+    @Published var insets = EdgeInsets()
+}
+
+/// The on-screen feedback: a meter that hugs the screen edge matching the trackpad edge under your finger,
+/// and a small toast in the screen corner matching the trackpad corner you tapped. Main thread only.
+final class HUD {
+    static let shared = HUD()
+
+    let model = HUDModel()
+    private var panel: NSPanel?
+    private var pendingHide: DispatchWorkItem?
+
+    #if DEBUG
+    /// For the self-test, which has to find this window to put it where it should not be.
+    var window: NSWindow? { panel }
+    #endif
+
+    /// `level` nil means the target cannot be controlled right now (no backlight, an HDMI audio output…).
+    func beginMeter(target: EdgeTarget, edge: PadEdge, level: Double?, muted: Bool) {
+        placeOnPointerScreen()
+        model.level = level ?? 0
+        model.overshoot = 0
+        model.muted = muted
+        model.available = level != nil
+        present(.meter(target: target, edge: edge))
+        if level == nil { hide(after: 1.2) }
+    }
+
+    func updateMeter(level: Double, overshoot: Double, muted: Bool) {
+        model.level = level
+        model.overshoot = overshoot
+        model.muted = muted
+    }
+
+    func endMeter() {
+        guard case .meter = model.content, model.visible else { return }
+        withAnimation(Theme.Motion.snappy) { model.overshoot = 0 }
+        hide(after: 0.9)
+    }
+
+    func toast(corner: PadCorner?, symbol: String, label: String) {
+        placeOnPointerScreen()
+        present(.toast(corner: corner, symbol: symbol, label: label))
+        hide(after: 1.2)
+    }
+
+    private func present(_ content: HUDModel.Content) {
+        pendingHide?.cancel()
+        model.content = content
+        confirmSeen()
+        guard !model.visible else { return }
+        let animation: Animation = Theme.Motion.reduced ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.76)
+        withAnimation(animation) { model.visible = true }
+    }
+
+    private func hide(after delay: TimeInterval) {
+        pendingHide?.cancel()
+        let fadeOut = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            withAnimation(.easeOut(duration: 0.2)) { self.model.visible = false }
+            let takeDown = DispatchWorkItem { [weak self] in
+                guard let self, !self.model.visible else { return }
+                self.panel?.orderOut(nil)
+            }
+            self.pendingHide = takeDown
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: takeDown)
+        }
+        pendingHide = fadeOut
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: fadeOut)
+    }
+
+    /// When a full-screen space closes while this panel is ordered out, which it nearly always is, macOS leaves
+    /// the panel on the one space it lands on. It still puts the panel on spaces made afterwards, and never
+    /// again on those that were there before. So the overlay stopped showing over the apps somebody keeps in
+    /// full screen and went on showing on the desktop. Setting the panel's behaviour again does nothing for it.
+    /// macOS says as soon as a panel is ordered in whether it is on the space in front, and one that is not is
+    /// given up for a new one on the spot. Seen on macOS 26.5; `Knurl --selftest --overlay` goes through all of it.
+    private func placeOnPointerScreen() {
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main else { return }
+        order(onto: screen)
+        if let stranded = panel, !stranded.isOnActiveSpace, canBeSeenAtAll {
+            note("overlay window was not on the space in front, made again")
+            stranded.orderOut(nil)
+            panel = nil
+            order(onto: screen)
+        }
+    }
+
+    private func order(onto screen: NSScreen) {
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
+        if panel.frame != screen.frame { panel.setFrame(screen.frame, display: false) }
+        let frame = screen.frame, visible = screen.visibleFrame
+        model.insets = EdgeInsets(top: frame.maxY - visible.maxY, leading: visible.minX - frame.minX,
+                                  bottom: visible.minY - frame.minY, trailing: frame.maxX - visible.maxX)
+        panel.orderFrontRegardless()
+    }
+
+    /// A second look, a moment after each showing: whether macOS says this one can be seen. Being on the space
+    /// in front is not all there is to that, and the developer build keeps what it was told.
+    private func confirmSeen(mayRemake: Bool = true) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, model.visible, let panel, panel.isVisible else { return }
+            let (drawn, here) = (panel.occlusionState.contains(.visible), panel.isOnActiveSpace)
+            note("overlay \(drawn && here ? "seen" : "not seen") (macOS: drawn \(drawn), on the space in front \(here))"
+                + (mayRemake ? "" : ", made again"))
+            guard !(drawn && here), mayRemake, canBeSeenAtAll else { return }
+            panel.orderOut(nil)
+            self.panel = nil
+            placeOnPointerScreen()
+            confirmSeen(mayRemake: false)
+        }
+    }
+
+    /// Nothing can be seen at the lock screen or with the display off, and there a new panel would change nothing.
+    private var canBeSeenAtAll: Bool {
+        !Session.isLocked && Session.isOnScreen && CGDisplayIsAsleep(CGMainDisplayID()) == 0
+    }
+
+    /// The developer build writes down what macOS said about each showing, with nothing about what was on the
+    /// screen, so that an overlay that goes missing some other way leaves a record of when.
+    private func note(_ line: @autoclosure () -> String) {
+        #if DEBUG
+        let line = line()
+        Log.add(.app, line)
+        Log.journal(line, in: "overlay-journal.txt")
+        #endif
+    }
+
+    /// One transparent, click-through panel covering the screen; the SwiftUI content positions itself inside it.
+    private func makePanel() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.level = .screenSaver
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        let host = NSHostingView(rootView: HUDRootView(model: model))
+        host.sizingOptions = []
+        panel.contentView = host
+        return panel
+    }
+}
+
+struct HUDRootView: View {
+    @ObservedObject var model: HUDModel
+
+    var body: some View {
+        ZStack(alignment: alignment) {
+            Color.clear
+            if model.visible, let content = model.content {
+                Group {
+                    switch content {
+                    case let .meter(target, edge):
+                        MeterView(target: target, vertical: edge.isVertical, level: model.level,
+                                  overshoot: model.overshoot, muted: model.muted, available: model.available)
+                    case let .toast(_, symbol, label):
+                        ToastView(symbol: symbol, label: label)
+                    }
+                }
+                .padding(16)
+                .transition(transition(for: content))
+                .id(content)
+            }
+        }
+        .padding(model.insets)
+        .environment(\.colorScheme, .dark)
+        .allowsHitTesting(false)
+    }
+
+    private var alignment: Alignment {
+        switch model.content {
+        case let .meter(_, edge):
+            switch edge {
+            case .left: .leading
+            case .right: .trailing
+            case .top: .top
+            case .bottom: .bottom
+            }
+        case let .toast(corner, _, _):
+            switch corner {
+            case .topLeft: .topLeading
+            case .topRight: .topTrailing
+            case .bottomLeft: .bottomLeading
+            case .bottomRight: .bottomTrailing
+            case nil: .bottom
+            }
+        case nil: .center
+        }
+    }
+
+    /// Arrives from the screen edge it belongs to; leaves by fading in place.
+    private func transition(for content: HUDModel.Content) -> AnyTransition {
+        guard !Theme.Motion.reduced else { return .opacity }
+        let travel: CGFloat = 22
+        let offset: CGSize
+        switch content {
+        case let .meter(_, edge):
+            switch edge {
+            case .left: offset = CGSize(width: -travel, height: 0)
+            case .right: offset = CGSize(width: travel, height: 0)
+            case .top: offset = CGSize(width: 0, height: -travel)
+            case .bottom: offset = CGSize(width: 0, height: travel)
+            }
+        case let .toast(corner, _, _):
+            offset = CGSize(width: 0, height: corner == .topLeft || corner == .topRight ? -travel : travel)
+        }
+        return .asymmetric(insertion: .offset(offset).combined(with: .opacity).combined(with: .scale(scale: 0.92)),
+                           removal: .opacity.combined(with: .scale(scale: 0.96)))
+    }
+}
+
+/// A capsule of system glass that fills like a level gauge. The number and glyph are drawn twice, light on
+/// the glass and dark on the fill, so they stay readable while the fill passes under them.
+struct MeterView: View {
+    let target: EdgeTarget
+    let vertical: Bool
+    let level: Double
+    var overshoot = 0.0
+    var muted = false
+    var available = true
+
+    static let long: CGFloat = 188
+    static let short: CGFloat = 44
+
+    var body: some View {
+        let shape = Capsule(style: .continuous)
+        // A muted or unavailable level is shown faint, and nothing is drawn dark on a faint fill.
+        let solid = available && !muted
+        ZStack {
+            labels.foregroundStyle(.white)
+            filled(Color.white.opacity(solid ? 0.94 : 0.3))
+            if solid {
+                labels
+                    .foregroundStyle(Color.black.opacity(0.8))
+                    .mask { filled(.black) }
+            }
+        }
+        .frame(width: vertical ? Self.short : Self.long, height: vertical ? Self.long : Self.short)
+        .clipShape(shape)
+        .hudSurface(in: shape)
+        .scaleEffect(x: vertical ? 1 : stretch, y: vertical ? stretch : 1, anchor: stretchAnchor)
+        .accessibilityElement()
+        .accessibilityLabel(available ? "\(target.title) \(Int((level * 100).rounded())) percent" : "\(target.title) unavailable")
+    }
+
+    /// `fill` over the part of the capsule that the level has reached.
+    private func filled(_ fill: Color) -> some View {
+        GeometryReader { proxy in
+            fill
+                .frame(width: vertical ? proxy.size.width : proxy.size.width * level,
+                       height: vertical ? proxy.size.height * level : proxy.size.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: vertical ? .bottom : .leading)
+        }
+    }
+
+    private var stretch: CGFloat { 1 + 0.06 * CGFloat(tanh(abs(overshoot) * 8)) }
+
+    /// Stretch away from the end being pushed against.
+    private var stretchAnchor: UnitPoint {
+        if vertical { return overshoot >= 0 ? .bottom : .top }
+        return overshoot >= 0 ? .leading : .trailing
+    }
+
+    private var symbol: String {
+        switch target {
+        case .volume: muted || level == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill"
+        case .brightness: "sun.max.fill"
+        case .keyboard: "light.max"
+        case .off: "circle.slash"
+        }
+    }
+
+    @ViewBuilder private var labels: some View {
+        let number = Text(available ? "\(Int((level * 100).rounded()))" : "–")
+            .font(.system(.callout, design: .rounded).weight(.semibold))
+            .monospacedDigit()
+        let glyph = Image(systemName: symbol, variableValue: level)
+            .font(.title3.weight(.semibold))
+        if vertical {
+            VStack(spacing: 0) {
+                number
+                Spacer(minLength: 0)
+                glyph
+            }
+            .padding(.vertical, 16)
+        } else {
+            HStack(spacing: 0) {
+                glyph
+                Spacer(minLength: 0)
+                number
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+struct ToastView: View {
+    let symbol: String
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.body.weight(.semibold))
+            // A shortcut's name can be any length.
+            Text(label).font(.body.weight(.medium))
+                .lineLimit(1).truncationMode(.middle).frame(maxWidth: 240).fixedSize()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .frame(height: 36)
+        .hudSurface(in: Capsule(style: .continuous))
+    }
+}
+
+#if DEBUG
+extension HUD {
+    static var snapshots: [Snapshot.Spec] {
+        func scene(_ content: HUDModel.Content, level: Double = 0.64, muted: Bool = false, available: Bool = true) -> some View {
+            let model = HUDModel()
+            model.content = content
+            model.visible = true
+            model.level = level
+            model.muted = muted
+            model.available = available
+            return HUDRootView(model: model)
+                .background(LinearGradient(colors: [Color(red: 0.14, green: 0.2, blue: 0.33), Color(red: 0.6, green: 0.38, blue: 0.3)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        let size = CGSize(width: 480, height: 300)
+        return [
+            Snapshot.Spec("hud-volume", size: size) { scene(.meter(target: .volume, edge: .right)) },
+            Snapshot.Spec("hud-volume-low", size: size) { scene(.meter(target: .volume, edge: .right), level: 0.08) },
+            Snapshot.Spec("hud-brightness", size: size) { scene(.meter(target: .brightness, edge: .left), level: 0.82) },
+            Snapshot.Spec("hud-keyboard", size: size) { scene(.meter(target: .keyboard, edge: .top), level: 0.4) },
+            Snapshot.Spec("hud-unavailable", size: size) { scene(.meter(target: .keyboard, edge: .top), level: 0, available: false) },
+            Snapshot.Spec("hud-toast", size: size) { scene(.toast(corner: .topRight, symbol: "speaker.slash.fill", label: "Muted")) },
+            Snapshot.Spec("hud-toast-palm", size: size) { scene(.toast(corner: nil, symbol: "rectangle.3.group", label: "Mission Control")) },
+            Snapshot.Spec("hud-toast-long", size: size) {
+                scene(.toast(corner: .topRight, symbol: "square.2.layers.3d",
+                             label: "Start the Friday afternoon focus session and close everything else"))
+            },
+        ]
+    }
+}
+#endif

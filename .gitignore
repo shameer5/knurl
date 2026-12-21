@@ -1,0 +1,7 @@
+.build/
+dist/
+.DS_Store
+*.dmg
+.swiftpm/
+notes/
+__pycache__/

@@ -1,0 +1,49 @@
+# Limitations
+
+Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch, M4) on macOS 26. This page lists what is known not to work, and then what nobody has proven yet.
+
+## Known limits
+
+- **Private frameworks.** Knurl uses MultitouchSupport for touches and haptics, DisplayServices for brightness, CoreBrightness for the keyboard backlight, and private IOKit calls (IOAVService) for monitor control. It therefore cannot go on the Mac App Store, and a macOS update may break it. The motion sensor is read through public IOKit calls, but Apple documents neither the device nor its report, so the same goes for it.
+- **Signing.** It is not sandboxed and not notarized, and by default it is ad-hoc signed.
+- **Taps beside the trackpad** are one sensor feeling the whole case.
+  - It counts taps and does not know where they landed, so left and right cannot have actions of their own.
+  - Typing, clicking and touching the trackpad jolt the case as hard as a tap does, so a tap made while the other hand does any of those is ignored.
+  - While a triple tap is in use a double tap answers about a third of a second late, because Knurl has to wait and see whether a third knock follows.
+  - It costs about 5 % of one processor core while it listens.
+  - A run that is killed leaves the sensor reporting until Knurl next starts.
+  - Other open-source readers of this sensor report that some Macs want administrator rights for it. Knurl does not ask for them, and says in Settings that the sensor did not answer.
+- **Open App** hides the app when it is already in front. There is no open-only setting yet. Which app comes forward after hiding is macOS's choice, as after Command-H: it was measured to be the next window down, not always the app you came from.
+- **Brightness on a monitor that is not Apple's** needs an Apple-silicon Mac and works with one external display connected. With two or more it stays off, because nothing yet says which connection belongs to which screen. Many televisions, and screens behind some docks and adapters, do not answer DDC/CI at all; then the built-in display, if the Mac has one, is changed instead.
+- **Mute Microphone** uses the microphone's own mute switch. A microphone without one cannot be muted, and nothing on screen shows that the microphone is still muted later.
+- **Run Shortcut** shows the shortcut's name as soon as it starts. A second label appears only if the shortcut fails.
+- **Clicks in an active corner.** A click made by a finger that landed in an active corner is taken as a corner click and never reaches the app under the pointer. With an external mouse, a click made while a finger rests alone in an active corner is taken the same way.
+- **Two trackpads.** One slide runs at a time, and haptics always play on the built-in trackpad.
+- **Tap to click.** Whether it is on is read when the trackpads start and when Knurl's settings change, not at the moment you flip it in System Settings.
+- **The trackpad drawing.** The level of a slide is read from the brightness of the light alone, which is coarse: 10 %, 50 % and 100 % are clearly apart, 50 % and 60 % are not. The meter on screen gives the number.
+
+## Never run for real
+
+- **Unlocking with a tap at a real lock screen.** Whether the motion sensor still reports there, and whether macOS takes the password from either of the two ways Knurl sends it. [Unlocking with a tap](unlock.md#not-proven-yet) says what is checked instead.
+- **Brightness on an external monitor of any kind.** Only the built-in display was connected during development. The code follows the DDC/CI standard and sends the same bytes as the open-source MonitorControl.
+- **macOS 14 and 15.** There a blur and the bordered buttons stand in for Liquid Glass. That path compiles, and the pictures in the README are drawn with it, but the app has not been run on those systems.
+- **Intel Macs, other MacBook models, external trackpads.** The universal build's x86_64 half has never been started.
+- **Signing with a certificate of your own.** The build script supports it; no such certificate existed where a check could use it.
+
+## Used by hand, never measured
+
+- **How often it fires by accident.** The gestures are used by hand and an edge slide was watched end to end, but nobody has counted false triggers or missed gestures over a working day.
+- **Taps beside the trackpad.** How often a real double or triple tap is missed or miscounted, whether typing, clicking, a cup or a knock on the desk ever sets one off, and anything at all on a lap, a bed or another Mac. What exists: made-up knocks shaped like measured ones, and three minutes of ordinary use listened to with nobody tapping. That heard 69 knocks as hard as a tap, which is why a tap is judged by its count and by what else was going on, and not by its strength.
+- **How large a resting palm reads.** Palm rejection ignores contacts longer than the palm cut-off, 22 mm by default. A fingertip was measured at 8 to 11 mm; a palm has not been measured.
+- **Hand fitting's rules.** Edge width is the deepest landing plus 2 mm, and palm cut-off is twice the widest fingertip. Both are reasoning, not the result of measuring many hands.
+- **The timing guesses.** The 70 ms settle time, the 40 ms gap that tells a double tap from one flickering contact, and the window in which the click that follows a tap is swallowed.
+- **The feel** of the haptic ticks, and how the pointer hold behaves under real movement.
+
+## Left out of the automated checks on purpose
+
+A check must not disturb the Mac it runs on, so none of these is ever sent by one:
+
+- Media keys, Mission Control, the lock screen and recorded keyboard shortcuts.
+- A real shortcut from the Shortcuts app. The check runs stand-in programs.
+- The microphone's mute switch. The self-test writes it back as it found it and never toggles it.
+- Open App from a real gesture. The self-test opens, hides and reopens Calculator through the action itself.

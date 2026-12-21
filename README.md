@@ -1,0 +1,202 @@
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="Knurl app icon">
+</p>
+
+<h1 align="center">Knurl</h1>
+
+<p align="center">
+  <b>The edges of a MacBook trackpad as sliders, the corners as buttons.</b><br>
+  Slide a finger up the right edge for volume. Double-tap a corner to mute.<br>
+  Tap the case beside the trackpad for anything else.
+</p>
+
+<p align="center">
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#permissions-and-privacy">Privacy</a> ·
+  <a href="#build-it-yourself">Build</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#status-and-limits">Status</a>
+</p>
+
+<p align="center">
+  <img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-C2570A?labelColor=1c1c1e&logo=apple&logoColor=white">
+  <img alt="Swift 5.10" src="https://img.shields.io/badge/Swift-5.10-C2570A?labelColor=1c1c1e&logo=swift&logoColor=white">
+  <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-C2570A?labelColor=1c1c1e">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-C2570A?labelColor=1c1c1e"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+    <img src="docs/images/hero-light.webp" width="720" alt="A finger slides up the right edge of the trackpad. The edge lights up orange and the volume meter beside it rises from 22 to 78.">
+  </picture>
+</p>
+
+Knurl is a small menu-bar app for macOS. A MacBook's trackpad reports far more than the pointer uses, and its rim mostly goes to waste. Knurl gives the rim a job: the strip along each edge changes a level, each corner runs an action, and the Mac's own motion sensor listens for taps on the case beside the trackpad. Pointing, scrolling and clicking stay as they were.
+
+## What it does
+
+### Edges are sliders
+
+- **Volume, brightness, keyboard backlight.** A one-finger slide that starts in the strip along an edge changes a system level. By default the right edge is volume, the left edge is display brightness and the top edge is the keyboard backlight. Each edge can be given another target or switched off.
+- **It feels like a knob.** The trackpad ticks when a slide takes over, at every 10 % and at both ends. A meter appears at the screen edge that matches the edge under your finger, and the pointer holds still until you lift.
+- **The display you are looking at.** A brightness slide changes the display the pointer is on.
+- **Relative or absolute.** Grab anywhere and the level moves by how far you slide, or make the place you touch the level.
+
+### Corners are buttons
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
+    <img src="docs/images/settings-light.png" width="720" alt="Knurl's settings: a live drawing of the trackpad beside a list that gives each edge and each corner a job. The corners are set to Play / Pause, Mute Sound, Mute Microphone and Run Shortcut.">
+  </picture>
+</p>
+
+- **A double tap or double click in a corner runs an action:** mute the sound, mute the microphone, play or pause, next or previous track, Mission Control, lock the screen, close the window, press a keyboard shortcut you record, open an app, or run one of your shortcuts from the Shortcuts app. That last one makes a corner do anything Shortcuts can.
+- **Sensible defaults.** The top-left corner plays or pauses and the top-right corner mutes. The bottom corners start switched off, because that is where clicks happen.
+- **Open App** brings an app of your choice to the front, and hides it again if it is already there.
+
+### The case is a button too
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/tour-taps-dark.png">
+    <img src="docs/images/tour-taps-light.png" width="720" alt="The tour's page for taps beside the trackpad: a drawing of the palm rests answers a double tap">
+  </picture>
+</p>
+
+Like Back Tap on an iPhone. Tap twice on the case beside the trackpad and one action runs; tap three times and another does. Nothing there senses touch: the Mac's motion sensor feels the taps, and Knurl counts them.
+
+- **Off until you switch it on.** It needs an Apple-silicon MacBook, which has the sensor, and a hard surface under it.
+- **Fitted to your taps.** The tour listens to a few taps made the way you normally would and sets how hard a tap has to be from them, so a soft tap counts.
+- **It says why.** Settings shows every tap as it lands, and the reason when one was ignored.
+
+### It fits your hand
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/tour-fit-dark.png">
+    <img src="docs/images/tour-fit-light.png" width="720" alt="The tour's hand-fitting page after three slides: edge width changed from 8.0 to 7.0 mm and palm cut-off from 22 to 21 mm">
+  </picture>
+</p>
+
+Slide a finger along any edge three times and Knurl measures where your finger rides and how wide it reads, then sets the edge width and the palm cut-off to match. Nothing moves while it measures, Undo puts both values back, and Settings can run it again.
+
+### Unlocking with three taps
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/unlock-warning-dark.png">
+    <img src="docs/images/unlock-warning-light.png" width="440" alt="The warning shown before unlocking is switched on: three taps are not a secret">
+  </picture>
+</p>
+
+Optional, and off. At the lock screen three taps make Knurl type your login password, which it keeps in your keychain. Three taps are not a secret: with this on, anyone who can touch the Mac while it is awake can unlock it. [Unlocking with a tap](docs/unlock.md) says what it does, what it refuses to do, and what has not been proven yet.
+
+## It stays out of the way
+
+An edge is where a resting palm, a scroll and an ordinary pointer movement all end up, so a slide has to earn its start. All of these must hold:
+
+- The finger landed inside the edge strip. One that wandered in from the middle is ordinary pointing.
+- It was the only finger on the pad from the moment it landed, and stayed alone for 70 ms.
+- It moved briskly along the edge, at least twice as far along it as across it.
+- Its contact patch is finger-sized, not palm-sized.
+- No key was pressed in the last 0.35 s and no mouse button is held, so typing and dragging are left alone.
+
+Corners and taps on the case have rules of their own, and one gesture never runs two actions. [How it works](docs/how-it-works.md#what-keeps-it-from-firing-by-accident) has all of them.
+
+## Install
+
+1. Download `Knurl-0.1.0.dmg` from the [latest release](https://github.com/shameer5/knurl/releases/latest). It is built for Apple silicon.
+2. Drag Knurl to Applications and open it. It has no Dock icon: look for the trackpad glyph in the menu bar. A short tour starts the first time.
+3. The disk image is not notarized, because notarization needs a paid Apple Developer ID, so Gatekeeper blocks the first launch. To allow it:
+   - macOS 14: right-click the app and choose Open.
+   - macOS 15 and later: try to open it once, then go to System Settings, Privacy & Security, and click Open Anyway.
+
+An app you [build yourself](#build-it-yourself) opens without that step.
+
+## Permissions and privacy
+
+- **No network.** Knurl has no network code. Nothing is uploaded, and there is no analytics, no account and no update check.
+- **Accessibility** (System Settings, Privacy & Security, Accessibility) is asked for three things: to keep a click in a corner from also clicking whatever is under the pointer, to send media keys and keyboard shortcuts, and to type the password when unlocking with a tap is on.
+- **Nothing else.** The edge sliders, both mute actions, Open App and Run Shortcut need no permission. What a shortcut itself may do is decided in the Shortcuts app, not by Knurl.
+- **The motion sensor** is switched on only while taps beside the trackpad are on, and off while the screen sleeps. What it reads goes through the detector and is gone: nothing is stored. Vibration beside a keyboard can give away what is typed, which is why. The developer build can write samples to a file when asked; that code is left out of the app you download.
+- **What is kept.** Your settings, in macOS's own preferences, with three flags beside them: that Knurl switched the motion sensor on, so it can switch it off again after a crash; that the password was typed and the Mac has not been seen unlocked since, so it is not typed again; and that the last unlock failed, so Settings can say so. Your login password, in your keychain, only while unlocking with a tap is on.
+
+## Requirements
+
+- macOS 14 or later. The Liquid Glass look needs macOS 26.
+- A MacBook trackpad.
+- Apple silicon for the download. On an Intel Mac, build it yourself; that half has never been run.
+- For taps beside the trackpad: an Apple-silicon MacBook. On a Mac without the motion sensor the setting does not appear.
+
+## Build it yourself
+
+```sh
+git clone https://github.com/shameer5/knurl.git
+cd knurl
+./Scripts/test.sh          # the recognizers' unit tests
+./Scripts/build-app.sh     # dist/Knurl.app
+open dist/Knurl.app
+```
+
+It needs the Xcode Command Line Tools (`xcode-select --install`) with Swift 5.10 or newer. Xcode itself is not needed, and there are no dependencies to fetch. [Development](docs/development.md) covers the dev build, its debug console and self-test, and how to keep the Accessibility permission across rebuilds.
+
+## How it works
+
+```
+trackpad
+   |  contact frames (private MultitouchSupport framework)
+   v
+MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit tested
+                          |  slide began / changed / ended, corner triggered
+                          v
+                     GestureRouter
+                          |--> SystemLevels   volume, display brightness, keyboard backlight
+                          |--> Actions        what a corner does
+                          |--> HUD            the on-screen meter and corner label
+                          '--> Haptics        the trackpad's actuator
+```
+
+The recognizer is pure: touch frames and timestamps go in, events come out, so the tests replay synthetic fingers without a trackpad. Taps on the case take a second path, from the motion sensor through a knock detector to a counter. [How it works](docs/how-it-works.md) follows both.
+
+## Design
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/styles-dark.png">
+    <img src="docs/images/styles-light.png" width="820" alt="Eight ways of drawing the trackpad's zones, from solid orange pieces to a soft glow at the rim">
+  </picture>
+</p>
+
+The interface is built from the system's own controls, so it follows the Mac it runs on: light or dark and, on macOS 26, Liquid Glass. The trackpad drawing is the one part made by hand. Fifteen ways of drawing its zones were tried before one was kept. Eight are above: `classic`, `ring`, `buttons` and `fan` in the top row, `bezel`, `tabs`, `knurl` and `glow` below. The last, `glow`, is what the app draws. [Design](docs/design.md) has the reasoning.
+
+The pictures on this page are drawn by the app itself, off screen, where Liquid Glass does not exist. They show the meter, the labels and the buttons in their plain form.
+
+## Status and limits
+
+Version 0.1.0, and early. Knurl has been built and used on one Mac so far: a MacBook Air (13-inch, M4) on macOS 26.
+
+- **Private frameworks.** Touches, haptics, display brightness and the keyboard backlight come from frameworks Apple does not document. Knurl therefore cannot go on the Mac App Store, and a macOS update may break it.
+- **Not notarized, not sandboxed,** and ad-hoc signed unless you sign it yourself.
+- **Not proven yet:** unlocking at a real lock screen, brightness on a monitor that is not Apple's, the look on macOS 14 and 15, and Intel Macs.
+- **Not new.** BetterTouchTool offers edge-slide gestures among much else. Knurl is a small, focused take on the idea.
+
+[Limitations](docs/limitations.md) has the full list, and what still needs a real hand or a real device.
+
+## Documentation
+
+- [How it works](docs/how-it-works.md): the path of a touch and of a tap, and every rule that keeps a gesture from firing by accident
+- [Unlocking with a tap](docs/unlock.md): what it costs and how the password is guarded
+- [Design](docs/design.md): the look, and the styles that were tried
+- [Development](docs/development.md): building, the developer tools, signing, releasing
+- [Limitations](docs/limitations.md): what is known not to work, and what is unproven
+- [Glossary](docs/glossary.md): the project's vocabulary, and what was measured
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+## Licence
+
+[MIT](LICENSE).
+
+<p align="center"><sub>A knurl is the ridged grip around a knob.</sub></p>

@@ -1,0 +1,97 @@
+#if DEBUG
+import AppKit
+import KnurlCore
+import SwiftUI
+
+/// Renders views to PNG files without showing a window, so the UI can be reviewed (by people or agents)
+/// without screen recording.
+///
+///     Knurl --snapshot <output-dir> [name-prefix ...] [--light] [--both]
+///
+/// Limits: window chrome, behind-window blur and shadows that fall outside a view are not captured.
+enum Snapshot {
+    struct Spec {
+        let name: String
+        let size: CGSize
+        let view: () -> AnyView
+
+        init<V: View>(_ name: String, size: CGSize, @ViewBuilder _ view: @escaping () -> V) {
+            self.name = name
+            self.size = size
+            self.view = { AnyView(view()) }
+        }
+    }
+
+    /// True while rendering. Views can check it to skip entrance animations and show their settled state.
+    private(set) static var isRendering = false
+
+    static var all: [Spec] {
+        HUD.snapshots + trackpad + SettingsRootView.snapshots + OnboardingRootView.snapshots
+            + DebugConsoleView.snapshots + PadStyleSheet.snapshots + ReadmeShots.snapshots
+    }
+
+    private static var trackpad: [Spec] {
+        [Spec("trackpad", size: CGSize(width: 420, height: 290)) {
+            TrackpadView(settings: .init(),
+                         touches: [RawTouch(id: 1, state: 4, x: 0.62, y: 0.4, size: 1, majorAxisMM: 9, minorAxisMM: 7)],
+                         slide: .init(edge: .right, target: .volume, level: 0.6),
+                         showsInactiveZones: true)
+                .padding(30)
+                .background(Theme.Palette.background)
+        }]
+    }
+
+    static func run(_ arguments: [String]) -> Int32 {
+        let flags = arguments.filter { $0.hasPrefix("--") }
+        let plain = arguments.filter { !$0.hasPrefix("--") }
+        guard let directory = plain.first else {
+            print("usage: Knurl --snapshot <output-dir> [name-prefix ...] [--light] [--both]")
+            print("available: " + all.map(\.name).joined(separator: ", "))
+            return 2
+        }
+        let prefixes = plain.dropFirst()
+        let appearances: [Bool] = flags.contains("--both") ? [true, false] : [!flags.contains("--light")]
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+
+        isRendering = true
+        // A view may tick when it sees a gesture; nothing here was made by a finger.
+        Haptics.enabled = false
+        _ = NSApplication.shared
+        var written = 0
+        for spec in all where prefixes.isEmpty || prefixes.contains(where: { spec.name.hasPrefix($0) }) {
+            for dark in appearances {
+                let suffix = appearances.count > 1 || !dark ? (dark ? "-dark" : "-light") : ""
+                let file = output.appendingPathComponent(spec.name + suffix + ".png")
+                if render(spec, dark: dark, to: file) {
+                    print("wrote \(file.path)")
+                    written += 1
+                } else {
+                    print("FAILED \(spec.name)")
+                }
+            }
+        }
+        if written == 0 { print("nothing matched; available: " + all.map(\.name).joined(separator: ", ")) }
+        return written > 0 ? 0 : 1
+    }
+
+    private static func render(_ spec: Spec, dark: Bool, to file: URL) -> Bool {
+        let frame = NSRect(origin: .zero, size: spec.size)
+        let host = NSHostingView(rootView: spec.view()
+            .frame(width: spec.size.width, height: spec.size.height)
+            .background(Theme.Palette.background)
+            .environment(\.colorScheme, dark ? .dark : .light))
+        host.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        // Let SwiftUI finish its first layout, onAppear work and symbol loading.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: file)) != nil
+    }
+}
+#endif
