@@ -2,6 +2,17 @@
 
 What changed in each version of Knurl. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **An update check.** Once a day Knurl asks GitHub for the number of its newest version. The menu bar icon's menu has a row that reads Up to Date, or Update Available with the new number, and the icon carries a dot while an update waits. Settings shows a button under the trackpad drawing, and General has an Updates section with a switch that turns the daily check off. Updating is still done by hand: Knurl opens the release page and installs nothing.
+
+### Changed
+
+- **Knurl uses the network now, for that one question.** 0.1.0 had no network code at all. The question holds nothing about you, your Mac or the version you run. [Permissions and privacy](README.md#permissions-and-privacy) says what is sent and what is kept.
+- **A copy of 0.1.0 cannot hear about this.** It has no update check, so the first version with one has to be fetched by hand.
+
 ## [0.1.0] - 2026-12-21
 
 The first version.
@@ -22,4 +33,5 @@ The first version.
 - Unlocking has not been run at a real lock screen, and brightness has not been run against a real external monitor.
 - Tried on one Mac only: a MacBook Air (13-inch, M4) on macOS 26.
 
+[Unreleased]: https://github.com/shameer5/knurl/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/shameer5/knurl/releases/tag/v0.1.0

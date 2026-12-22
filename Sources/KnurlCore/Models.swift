@@ -145,6 +145,8 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
     /// Hold the pointer still while an edge slide is in progress.
     public var freezePointer = true
     public var hasOnboarded = false
+    /// Once a day Knurl asks GitHub for the newest version. Off means it asks only when told to.
+    public var checksForUpdates = true
 
     public init() {}
 
@@ -187,6 +189,7 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
         showHUD = value(.showHUD, d.showHUD)
         freezePointer = value(.freezePointer, d.freezePointer)
         hasOnboarded = value(.hasOnboarded, d.hasOnboarded)
+        checksForUpdates = value(.checksForUpdates, d.checksForUpdates)
     }
 
     private enum SideKeys: String, CodingKey {

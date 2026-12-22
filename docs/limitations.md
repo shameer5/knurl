@@ -6,6 +6,8 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 
 - **Private frameworks.** Knurl uses MultitouchSupport for touches and haptics, DisplayServices for brightness, CoreBrightness for the keyboard backlight, and private IOKit calls (IOAVService) for monitor control. It therefore cannot go on the Mac App Store, and a macOS update may break it. The motion sensor is read through public IOKit calls, but Apple documents neither the device nor its report, so the same goes for it.
 - **Signing.** It is not sandboxed and not notarized, and by default it is ad-hoc signed.
+- **Updates are fetched by hand.** Knurl says when a newer version is out and opens the release page. It downloads and installs nothing. Each version is a new app to macOS because of the ad-hoc signature, so after an update Accessibility has to be granted again and the unlock password typed in again.
+- **The update check asks once a day at most.** A day in which GitHub could not be reached is not made up for until the next one, or until you choose Check for Updates.
 - **Taps beside the trackpad** are one sensor feeling the whole case.
   - It counts taps and does not know where they landed, so left and right cannot have actions of their own.
   - Typing, clicking and touching the trackpad jolt the case as hard as a tap does, so a tap made while the other hand does any of those is ignored.
@@ -29,6 +31,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 - **macOS 14 and 15.** There a blur and the bordered buttons stand in for Liquid Glass. That path compiles, and the pictures in the README are drawn with it, but the app has not been run on those systems.
 - **Intel Macs, other MacBook models, external trackpads.** The universal build's x86_64 half has never been started.
 - **Signing with a certificate of your own.** The build script supports it; no such certificate existed where a check could use it.
+- **The update check from inside the app.** No test and no check asks GitHub. By hand, once, on macOS 26.5.2: the question was sent to a listener on the same Mac and read there (seven lines, none about the Mac), and the same code then asked GitHub and read `v0.1.0` out of the answer. The app itself has not been watched doing it, and it has never seen a release newer than the one it is.
 
 ## Used by hand, never measured
 
@@ -47,3 +50,4 @@ A check must not disturb the Mac it runs on, so none of these is ever sent by on
 - A real shortcut from the Shortcuts app. The check runs stand-in programs.
 - The microphone's mute switch. The self-test writes it back as it found it and never toggles it.
 - Open App from a real gesture. The self-test opens, hides and reopens Calculator through the action itself.
+- A question to GitHub. The update check is handed made-up answers.

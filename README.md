@@ -117,13 +117,19 @@ Corners and taps on the case have rules of their own, and one gesture never runs
 
 An app you [build yourself](#build-it-yourself) opens without that step.
 
+### Updating
+
+When a newer version is out, the menu bar icon gets a dot and its menu reads Update Available. A click opens the release page. Download the new disk image and replace the app in Applications: Knurl installs nothing by itself.
+
+Releases are ad-hoc signed, so macOS takes each version for a new app. After an update Gatekeeper asks as it did the first time, Accessibility has to be granted again (Settings, General, **Grant access** clears the old entry and asks afresh), and unlocking with a tap needs its password typed in again.
+
 ## Permissions and privacy
 
-- **No network.** Knurl has no network code. Nothing is uploaded, and there is no analytics, no account and no update check.
+- **The network, for one question.** Once a day Knurl asks GitHub for the number of its newest version, so it can tell you when an update is out. Every copy asks in the same words: the question holds nothing about you, your Mac or the version you run. GitHub does see the address it comes from, as any site you open does. Nothing is downloaded and nothing is installed. A switch in Settings, General turns the daily question off, and then Knurl asks only when you tell it to. Nothing else in Knurl uses the network: there is no analytics and no account, and nothing is uploaded.
 - **Accessibility** (System Settings, Privacy & Security, Accessibility) is asked for three things: to keep a click in a corner from also clicking whatever is under the pointer, to send media keys and keyboard shortcuts, and to type the password when unlocking with a tap is on.
 - **Nothing else.** The edge sliders, both mute actions, Open App and Run Shortcut need no permission. What a shortcut itself may do is decided in the Shortcuts app, not by Knurl.
 - **The motion sensor** is switched on only while taps beside the trackpad are on, and off while the screen sleeps. What it reads goes through the detector and is gone: nothing is stored. Vibration beside a keyboard can give away what is typed, which is why. The developer build can write samples to a file when asked; that code is left out of the app you download.
-- **What is kept.** Your settings, in macOS's own preferences, with three flags beside them: that Knurl switched the motion sensor on, so it can switch it off again after a crash; that the password was typed and the Mac has not been seen unlocked since, so it is not typed again; and that the last unlock failed, so Settings can say so. Your login password, in your keychain, only while unlocking with a tap is on.
+- **What is kept.** Your settings, in macOS's own preferences, with three flags beside them: that Knurl switched the motion sensor on, so it can switch it off again after a crash; that the password was typed and the Mac has not been seen unlocked since, so it is not typed again; and that the last unlock failed, so Settings can say so. What the update check last heard: the newest version's number, when GitHub gave it and when Knurl last asked. Your login password, in your keychain, only while unlocking with a tap is on.
 
 ## Requirements
 

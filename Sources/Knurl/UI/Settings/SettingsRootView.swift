@@ -21,6 +21,7 @@ struct SettingsRootView: View {
     @State private var pending: PendingChoice?
     let shortcuts: ShortcutList
     let taps: PalmTapFeed
+    let updater: Updater
 
     /// "Keyboard Shortcut" needs keys, "Run Shortcut" a name and "Open App" an app before any is an action.
     struct PendingChoice: Equatable {
@@ -37,12 +38,13 @@ struct SettingsRootView: View {
     static let windowSize = CGSize(width: 880, height: 560)
 
     init(store: SettingsStore, feed: TouchFeed, permissions: Permissions, shortcuts: ShortcutList = .shared,
-         taps: PalmTapFeed = .shared, tab: Tab = .gestures, pending: PendingChoice? = nil) {
+         taps: PalmTapFeed = .shared, updater: Updater = .shared, tab: Tab = .gestures, pending: PendingChoice? = nil) {
         self.store = store
         self.feed = feed
         self.permissions = permissions
         self.shortcuts = shortcuts
         self.taps = taps
+        self.updater = updater
         _tab = State(initialValue: tab)
         _pending = State(initialValue: pending)
     }
@@ -50,6 +52,7 @@ struct SettingsRootView: View {
     var body: some View {
         HStack(spacing: 0) {
             Stage(store: store, feed: feed, highlight: tab == .gestures ? hovered : nil, onPick: pick)
+                .overlay(alignment: .bottom) { UpdatePill(updater: updater).padding(.bottom, UpdatePill.lift) }
                 .frame(width: 340)
             Divider().ignoresSafeArea()
             Group {
@@ -58,7 +61,7 @@ struct SettingsRootView: View {
                     GesturesPane(store: store, permissions: permissions, shortcuts: shortcuts, hovered: $hovered,
                                  pending: $pending, choose: choose, taps: taps)
                 case .feel: FeelPane(store: store)
-                case .general: GeneralPane(store: store, permissions: permissions)
+                case .general: GeneralPane(store: store, permissions: permissions, updater: updater)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -108,6 +111,35 @@ struct SettingsRootView: View {
 }
 
 extension SettingsRootView {
+    /// The mark for a newer version: a system button under the trackpad drawing on every tab, and not there when
+    /// there is none. It opens the page the version is fetched from.
+    struct UpdatePill: View {
+        @ObservedObject var updater: Updater
+        /// How far its lower edge sits above the window's.
+        static let lift: CGFloat = 44
+
+        var body: some View {
+            if case let .available(version) = updater.standing {
+                Button(action: updater.openDownloadPage) {
+                    HStack(spacing: Theme.Space.s) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.Palette.accent)
+                        Text("Knurl \(version.description) is out")
+                            .fontWeight(.medium)
+                        Text("Update")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.Palette.accent)
+                            .padding(.leading, Theme.Space.xs)
+                    }
+                }
+                .systemButton()
+                .controlSize(.large)
+                .help("Opens the download page in your browser")
+            }
+        }
+    }
+
     /// The trackpad drawing, with one line under it that says what is happening on the real one.
     struct Stage: View {
         @ObservedObject var store: SettingsStore
@@ -186,7 +218,7 @@ extension SettingsRootView {
         ShortcutsApp.selfCheck()
         func spec(_ name: String, tab: Tab = .gestures, accessibility: Bool = true,
                   touches: [RawTouch] = [], slide: TouchFeed.Slide? = nil, pending: PendingChoice? = nil, height: CGFloat? = nil,
-                  taps: @escaping @autoclosure () -> PalmTapFeed = PalmTapFeed(),
+                  taps: @escaping @autoclosure () -> PalmTapFeed = PalmTapFeed(), update: UpdateCheck.Standing = .upToDate,
                   _ change: @escaping (inout KnurlSettings) -> Void = { _ in }) -> Snapshot.Spec {
             Snapshot.Spec(name, size: CGSize(width: windowSize.width, height: height ?? windowSize.height)) {
                 var settings = KnurlSettings()
@@ -194,12 +226,13 @@ extension SettingsRootView {
                 return SettingsRootView(store: .preview(settings), feed: .preview(touches: touches, slide: slide),
                                         permissions: .preview(accessibility: accessibility),
                                         shortcuts: .preview(["Morning Routine", "Start Focus", "Toggle Dark Mode"]),
-                                        taps: taps(), tab: tab, pending: pending)
+                                        taps: taps(), updater: .preview(update), tab: tab, pending: pending)
             }
         }
         func finger(x: Double, y: Double) -> RawTouch {
             RawTouch(id: 1, state: 4, x: x, y: y, size: 1, majorAxisMM: 9, minorAxisMM: 7)
         }
+        let newer = ReleaseVersion("0.2.0").map(UpdateCheck.Standing.available) ?? .unknown
         var keys = CornerAction.none
         if case let .capture(combo) = ShortcutCapture.outcome(keyCode: 40, flags: [.control, .option, .command], character: "k") {
             keys = .shortcut(combo)
@@ -236,6 +269,9 @@ extension SettingsRootView {
             spec("settings-live-slide", touches: [finger(x: 0.97, y: 0.62)], slide: .init(edge: .right, target: .volume, level: 0.64)),
             spec("settings-live-touch", tab: .feel, touches: [finger(x: 0.955, y: 0.4)]),
             spec("settings-off", tab: .general) { $0.enabled = false },
+            spec("settings-update", update: newer),
+            spec("settings-general-update", tab: .general, update: newer),
+            spec("settings-general-unchecked", tab: .general, update: .unknown) { $0.checksForUpdates = false },
         ]
     }
 }

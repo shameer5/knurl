@@ -200,6 +200,130 @@ enum SelfTest {
               tooNear.sorted().joined(separator: ", "))
     }
 
+    /// The update check, with made-up answers standing in for GitHub. Nothing here uses the network, and nothing
+    /// is saved: each `Updater` keeps what it hears in memory and goes by a clock that is moved by hand.
+    private static func updateChecks(_ check: (String, Bool, String) -> Void) {
+        var asked = 0
+        var clock = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func updater(hearing tag: String?, running: String = "0.1.0") -> Updater {
+            Updater(defaults: nil, running: running, now: { clock }) { done in
+                asked += 1
+                Updater.canned(tag)(done)
+            }
+        }
+        /// The row as the menu would show it, on a menu item of its own.
+        func shown(_ updater: Updater, highlighted: Bool = false) -> (row: UpdateRow, item: NSMenuItem) {
+            let row = UpdateRow(updater.standing, isAsking: updater.isAsking, running: updater.running)
+            let item = NSMenuItem()
+            row.show(on: item, highlighted: highlighted)
+            return (row, item)
+        }
+        func reads(_ item: NSMenuItem) -> String { "\"\(item.title)\" \(item.badge?.stringValue ?? "no badge")" }
+
+        let newer = updater(hearing: "v0.2.0")
+        var heard: Bool?
+        newer.check { heard = $0 }
+        var menu = shown(newer)
+        check("a newer release shows in the menu as Update Available with its number, and marks the icon",
+              heard == true && newer.standing == ReleaseVersion("0.2.0").map(UpdateCheck.Standing.available)
+                  && menu.item.title == "Update Available" && menu.item.badge?.stringValue == "0.2.0"
+                  && menu.item.state == .on && menu.item.isEnabled && menu.row.marksIcon, reads(menu.item))
+        check("its arrow is a picture in colour, and under the highlight a symbol in the text's colour",
+              menu.item.onStateImage?.isTemplate == false && shown(newer, highlighted: true).item.onStateImage?.isTemplate == true, "")
+
+        let current = updater(hearing: "v0.1.0")
+        current.check()
+        menu = shown(current)
+        check("the release that is running shows as Up to Date with its own number, and leaves the icon alone",
+              current.standing == .upToDate && menu.item.title == "Up to Date" && menu.item.badge?.stringValue == "0.1.0"
+                  && menu.item.state == .on && menu.item.onStateImage?.isTemplate == true && !menu.row.marksIcon, reads(menu.item))
+        clock += 2 * UpdateCheck.interval + 1
+        current.checkIfDue()
+        check("which it stops saying once the answer is two days old, and it has not been told to ask again",
+              current.standing == .unknown && shown(current).item.title == "Check for Updates", "\(current.standing)")
+
+        let silent = updater(hearing: nil)
+        heard = nil
+        silent.check { heard = $0 }
+        menu = shown(silent)
+        check("no answer claims nothing: the row offers to check, and Settings can say GitHub was not reached",
+              heard == false && silent.standing == .unknown && silent.cameBackEmpty && menu.item.title == "Check for Updates"
+                  && menu.item.state == .off && menu.item.isEnabled && !menu.row.marksIcon, reads(menu.item))
+        let odd = updater(hearing: "<script>alert(1)</script>")
+        odd.check()
+        let early = updater(hearing: "v0.2.0-beta.1")
+        early.check()
+        check("an answer that is not a version, or names a pre-release, offers nothing",
+              odd.standing == .unknown && odd.cameBackEmpty && early.standing == .upToDate, "\(odd.standing), \(early.standing)")
+
+        asked = 0
+        let bare = updater(hearing: "v0.2.0", running: "dev")
+        bare.check()
+        check("a build that cannot read its own version does not ask", asked == 0 && bare.standing == .unknown, "asked \(asked)")
+
+        var isOn = false
+        let daily = updater(hearing: "v0.1.0")
+        daily.watch { isOn }
+        daily.checkIfDue()
+        check("with the switch off Knurl asks nothing by itself", asked == 0, "asked \(asked)")
+        isOn = true
+        daily.checkIfDue()
+        daily.checkIfDue()
+        clock += UpdateCheck.interval - 1
+        daily.checkIfDue()
+        let first = asked
+        clock += 1
+        daily.checkIfDue()
+        check("with it on it asks once, and again only when a day has gone by", first == 1 && asked == 2, "\(first), then \(asked)")
+        let waiting = Updater(defaults: nil, running: "0.1.0", now: { clock }) { _ in asked += 1 }
+        waiting.check()
+        check("while it waits for an answer the row is switched off and reads Checking",
+              waiting.isAsking && !shown(waiting).item.isEnabled && shown(waiting).item.title == "Checking for Updates…", "")
+
+        var choice = KnurlSettings()
+        (choice.checksForUpdates, choice.edgeWidthMM) = (false, 12)
+        let store = SettingsStore.preview(choice)
+        store.resetToDefaults()
+        check("resetting the settings leaves the daily check switched off, if it was",
+              !store.settings.checksForUpdates && store.settings.edgeWidthMM == KnurlSettings().edgeWidthMM, "")
+
+        let question = Updater.question
+        check("the question goes to GitHub's latest release of Knurl and carries three fixed lines, none about this Mac",
+              question.url?.absoluteString == "https://api.github.com/repos/shameer5/knurl/releases/latest"
+                  && question.httpMethod == "GET" && question.httpBody == nil
+                  && question.allHTTPHeaderFields == ["User-Agent": "Knurl", "Accept": "application/vnd.github+json", "Accept-Language": "en"],
+              "\(question.allHTTPHeaderFields ?? [:])")
+        check("a newer version is fetched from one fixed page, whatever GitHub answered",
+              Updater.downloadPage.absoluteString == "https://github.com/shameer5/knurl/releases/latest", "")
+
+        /// How solid the menu bar icon is at one point of its picture, measured from the bottom left.
+        func ink(_ icon: NSImage, at point: NSPoint) -> CGFloat {
+            guard let pixels = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(icon.size.width) * 4, pixelsHigh: Int(icon.size.height) * 4,
+                                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return -1 }
+            pixels.size = icon.size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: pixels)
+            icon.draw(in: NSRect(origin: .zero, size: icon.size))
+            NSGraphicsContext.restoreGraphicsState()
+            return pixels.colorAt(x: Int(point.x * 4), y: pixels.pixelsHigh - 1 - Int(point.y * 4))?.alphaComponent ?? -1
+        }
+        let dotted = StatusMenu.icon(dot: true), plain = StatusMenu.icon(dot: false)
+        let dot = NSPoint(x: StatusMenu.dotFrame.midX, y: StatusMenu.dotFrame.midY), margin = StatusMenu.dotMargin
+        // A point of the outline's top edge that lies within the ring round the dot: the ring cuts the outline there.
+        let cut = NSPoint(x: 13.2, y: 14.5)
+        let ring = ink(dotted, at: NSPoint(x: cut.x + margin.width, y: cut.y + margin.height))
+        check("the menu bar icon carries a solid dot for a newer version, and none without",
+              ink(dotted, at: dot) > 0.95 && ink(plain, at: NSPoint(x: dot.x - margin.width, y: dot.y - margin.height)) < 0.05
+                  && dotted.isTemplate && plain.isTemplate, String(format: "dot %.2f", ink(dotted, at: dot)))
+        check("a clear ring keeps the dot apart from the outline it sits on", ring < 0.05 && ink(plain, at: cut) > 0.9,
+              String(format: "outline %.2f, with the dot %.2f", ink(plain, at: cut), ring))
+        // The outline is in the middle of both pictures, so the icon does not move when the dot comes.
+        let edge = NSPoint(x: 9, y: 3.5)
+        check("and the trackpad outline sits where it sat", ink(plain, at: edge) > 0.9
+                  && ink(dotted, at: NSPoint(x: edge.x + margin.width, y: edge.y + margin.height)) > 0.9, "")
+    }
+
     static func run() -> Int32 {
         var failures = 0
         func check(_ name: String, _ passed: Bool, _ detail: String = "") {
@@ -215,6 +339,7 @@ enum SelfTest {
         /// only these, for when somebody is using the Mac.
         func checksThatTouchNothing() {
             iconChecks(check)
+            updateChecks(check)
             // One Knurl at a time: which running apps a newly opened copy asks to quit.
             let running: [(id: String?, pid: pid_t)] = [("com.shameer.knurl", 10), ("com.shameer.knurl.dev", 11), ("com.apple.finder", 12),
                                                         (nil, 13), ("com.shameer.knurl.dev", 14)]

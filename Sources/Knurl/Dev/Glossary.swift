@@ -43,7 +43,7 @@ enum Glossary {
         var id: String { title }
     }
 
-    static let sections: [Section] = [places, gestures, beside, feedback, problems, internals, field, field2, field3]
+    static let sections: [Section] = [places, gestures, beside, feedback, updates, problems, internals, field, field2, field3]
     static let notes: [Note] = [firstChecks, reporting, motion]
 
     private static let engine = EngineConfig()
@@ -182,6 +182,30 @@ enum Glossary {
             Term(name: "Actuation ID",
                  meaning: "The number that selects which of the trackpad's built-in haptic patterns plays; the right numbers have to be found by feel.",
                  whereToLook: "Debug console, Controls: Haptics."),
+        ])
+
+    private static let updates = Section(
+        title: "Updates",
+        blurb: "How Knurl learns of a newer version, and where it says so.",
+        terms: [
+            Term(name: "Update check", alsoSaid: ["check for updates", "is there a new version"],
+                 meaning: "One question to GitHub: which release of Knurl is the latest. Knurl asks it once every \(n(UpdateCheck.interval / 3600)) hours while the switch is on, and whenever it is told to. Every copy asks in the same words: the question names no version, no Mac and nobody. It is the only thing Knurl uses the network for, and nothing is downloaded or installed.",
+                 whereToLook: "Settings, General, Updates. Updater.swift. Dev build: --pretend-update 0.2.0 answers every check with that version and asks nothing of GitHub."),
+            Term(name: "Standing", alsoSaid: ["update state"],
+                 meaning: "What Knurl knows after a check: a newer release is available, it is up to date, or it does not know. Up to date is said for \(n(UpdateCheck.freshness / 3600)) hours after an answer and no longer. A newer release stays on offer however old the answer.",
+                 whereToLook: "UpdateCheck.swift, standing."),
+            Term(name: "Update row", alsoSaid: ["the update item", "Up to Date"],
+                 meaning: "The row above Quit in the menu bar icon's menu, which is always there. It reads Up to Date with a tick and the running version, Update Available with an orange arrow and the newer version, or Check for Updates when Knurl does not know. A click checks now, or opens the download page when there is an update.",
+                 whereToLook: "The menu bar icon's menu. UpdateRow.swift."),
+            Term(name: "Update dot",
+                 meaning: "The dot on the top right corner of the menu bar icon while a newer version is waiting.",
+                 whereToLook: "Menus.swift, icon. Terminal: Knurl --snapshot <folder> menu-bar-icon."),
+            Term(name: "Update pill", alsoSaid: ["the update button in Settings"],
+                 meaning: "The button under the trackpad drawing in Settings while a newer version is waiting. It opens the download page. Not the level meter, which is also called a pill.",
+                 whereToLook: "Settings, left side, on every tab."),
+            Term(name: "Pre-release", alsoSaid: ["beta", "release candidate"],
+                 meaning: "A version with a hyphen in its name, such as 1.0.0-beta.2. Knurl never offers one as an update.",
+                 whereToLook: "UpdateCheck.swift, newer."),
         ])
 
     private static let problems = Section(

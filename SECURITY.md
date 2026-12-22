@@ -14,9 +14,11 @@ Only the latest release is supported.
 - A way to make Knurl type the password over and over, or to make it act while the Mac is locked beyond mute, play or pause, and next and previous track.
 - Anything from the motion sensor or the trackpad leaving the Mac, or being stored by the app you download. The developer build records both to files when asked; that is what it is for.
 - A gesture or a setting that makes Knurl run something its owner did not choose.
+- The update check sending anything but its one fixed question, asking anyone but GitHub, opening an address taken from the answer, or downloading or running anything.
 
 ## What is by design
 
 - **Three taps are not a secret.** With unlocking on, anyone who can touch the Mac while it is awake can unlock it. The app says so before the feature can be switched on, and [Unlocking with a tap](docs/unlock.md) explains the guards around it.
 - **Not sandboxed, not notarized.** Knurl loads private frameworks and uses an event tap, and the sandbox forbids both. Releases are ad-hoc signed, so check where a copy came from, or build it yourself.
 - **Accessibility access is broad.** macOS has no narrower permission for swallowing a click or sending a media key.
+- **The update check believes GitHub about one number.** It reads the newest version's number out of GitHub's answer and nothing else, and for the update itself it opens one fixed page, this repository's latest release. Whoever can publish a release here can make Knurl say an update is out. They cannot make it fetch or run anything.

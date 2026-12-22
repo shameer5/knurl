@@ -18,6 +18,8 @@ struct OnboardingRootView: View {
     /// Not observed here either: the stage shows the knocks, and this view only takes the tries.
     let taps: PalmTapFeed
     @ObservedObject var permissions: Permissions
+    /// Not observed here: only the drawing of the menu on the last page shows it.
+    let updater: Updater
     /// Call when the user finishes or skips; the window closes and onboarding is marked done.
     var onFinish: () -> Void
 
@@ -42,11 +44,12 @@ struct OnboardingRootView: View {
     private var isRehearsing: Bool { page == .taps && (taps !== PalmTapFeed.shared || windowState == .key) }
 
     init(store: SettingsStore, feed: TouchFeed, taps: PalmTapFeed = .shared, permissions: Permissions,
-         startAt page: OnboardingPage = .welcome, onFinish: @escaping () -> Void) {
+         updater: Updater = .shared, startAt page: OnboardingPage = .welcome, onFinish: @escaping () -> Void) {
         self.store = store
         self.feed = feed
         self.taps = taps
         self.permissions = permissions
+        self.updater = updater
         self.onFinish = onFinish
         _page = State(initialValue: page)
     }
@@ -114,7 +117,7 @@ struct OnboardingRootView: View {
 
     @ViewBuilder private var stage: some View {
         switch page {
-        case .finish: MenuBarSketch().transition(arrival)
+        case .finish: MenuBarSketch(updater: updater).transition(arrival)
         case .taps: PalmStage(settings: store.settings, taps: taps, geometry: feed.geometry).transition(arrival)
         default: PadStage(settings: store.settings, feed: feed, demo: page == .welcome).transition(arrival)
         }
@@ -276,6 +279,7 @@ extension OnboardingRootView {
         func scene(_ page: OnboardingPage, accessibility: Bool = false, feed: TouchFeed = .preview(),
                    events: [EngineEvent] = [], frames: [[RawTouch]] = [],
                    settings: KnurlSettings = KnurlSettings(), taps: PalmTapFeed = PalmTapFeed(), tries: [PalmTapFeed.Try] = [],
+                   update: UpdateCheck.Standing = .upToDate,
                    then check: @escaping (KnurlSettings) -> Void = { _ in }) -> some View {
             let store = SettingsStore.preview(settings)
             DispatchQueue.main.async {
@@ -285,7 +289,7 @@ extension OnboardingRootView {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { check(store.settings) }
             return OnboardingRootView(store: store, feed: feed, taps: taps, permissions: .preview(accessibility: accessibility),
-                                      startAt: page) {}
+                                      updater: .preview(update), startAt: page) {}
         }
         /// Taps on the case switched on, with what two and three of them do.
         func tapping(_ double: CornerAction = .mute, _ triple: CornerAction = .lockScreen) -> KnurlSettings {
@@ -341,6 +345,10 @@ extension OnboardingRootView {
                 }
             },
             Snapshot.Spec("onboarding-6-finish", size: windowSize) { scene(.finish) },
+            Snapshot.Spec("onboarding-6-finish-update", size: windowSize) {
+                scene(.finish, update: ReleaseVersion("0.2.0").map(UpdateCheck.Standing.available) ?? .unknown)
+            },
+            Snapshot.Spec("onboarding-6-finish-unchecked", size: windowSize) { scene(.finish, update: .unknown) },
         ]
     }
 }

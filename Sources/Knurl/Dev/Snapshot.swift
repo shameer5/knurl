@@ -38,6 +38,21 @@ enum Snapshot {
                          showsInactiveZones: true)
                 .padding(30)
                 .background(Theme.Palette.background)
+        }, Spec("menu-bar-icon", size: CGSize(width: 300, height: 150)) {
+            // The real menu bar icon, eight times its size, without and with the dot for a newer version.
+            // Both sit in a box the size of the larger picture, as both sit in the middle of the same button.
+            let size = StatusMenu.icon(dot: true).size
+            HStack(spacing: 0) {
+                ForEach([false, true], id: \.self) { dot in
+                    Image(nsImage: StatusMenu.icon(dot: dot))
+                        .renderingMode(.template)
+                        .frame(width: size.width, height: size.height)
+                        .scaleEffect(6)
+                        .frame(width: 150, height: 150)
+                }
+            }
+            .foregroundStyle(Theme.Palette.textPrimary)
+            .background(Theme.Palette.background)
         }]
     }
 

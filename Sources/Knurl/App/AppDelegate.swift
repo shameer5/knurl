@@ -72,6 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.mainMenu = MainMenu.make()
         statusMenu = StatusMenu()
+        Updater.shared.onChange = { [weak self] in self?.statusMenu?.refresh() }
+        Updater.shared.watch { SettingsStore.shared.settings.checksForUpdates }
 
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                           object: nil, queue: .main) { _ in
@@ -120,6 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PalmTaps.shared.apply(live)
         ClickTap.shared.sync(with: live)
         statusMenu?.refresh()
+        // Switching the daily check on asks at once, if a day has gone by.
+        Updater.shared.checkIfDue()
         // The password is kept only while a tap may unlock the Mac, however that came to be switched off.
         if unlockWasOn != settings.palmUnlock, !settings.palmUnlock {
             LoginPassword.forget()

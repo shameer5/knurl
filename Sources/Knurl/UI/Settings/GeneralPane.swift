@@ -6,6 +6,7 @@ extension SettingsRootView {
     struct GeneralPane: View {
         @ObservedObject var store: SettingsStore
         @ObservedObject var permissions: Permissions
+        @ObservedObject var updater: Updater
         @State private var launchAtLogin = LaunchAtLogin.isEnabled
         /// macOS turned the last change down.
         @State private var launchRefused = false
@@ -51,6 +52,22 @@ extension SettingsRootView {
                         }
                     }
                 }
+                Section("Updates") {
+                    Toggle(isOn: $store.settings.checksForUpdates) {
+                        Text("Check for updates automatically")
+                        Text("Once a day Knurl asks GitHub for the newest version number. Nothing about you or this Mac is sent.")
+                    }
+                    LabeledContent {
+                        if case .available = updater.standing {
+                            Button("Update…", action: updater.openDownloadPage)
+                        } else {
+                            Button("Check Now") { updater.check() }.disabled(updater.isAsking)
+                        }
+                    } label: {
+                        Text(updateTitle)
+                        Text((updater.cameBackEmpty ? "GitHub could not be reached. " : "") + "You have \(updater.running)")
+                    }
+                }
                 Section {
                     LabeledContent("Welcome tour") {
                         Button("Replay") { Windows.showOnboarding() }
@@ -73,6 +90,15 @@ extension SettingsRootView {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Every gesture and feel setting goes back to how Knurl shipped.")
+            }
+        }
+
+        private var updateTitle: String {
+            switch updater.standing {
+            case let .available(version): "Knurl \(version.description) is available"
+            case _ where updater.isAsking: "Checking…"
+            case .upToDate: "Knurl is up to date"
+            case .unknown: "Not checked lately"
             }
         }
 

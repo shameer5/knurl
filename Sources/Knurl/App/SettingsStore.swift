@@ -35,10 +35,12 @@ final class SettingsStore: ObservableObject {
         return store
     }
 
-    /// Back to factory gestures, without showing onboarding again.
+    /// Back to factory gestures, without showing onboarding again. Whether Knurl may ask GitHub by itself is not
+    /// a gesture: a reset must not quietly switch that back on.
     func resetToDefaults() {
         var fresh = KnurlSettings()
         fresh.hasOnboarded = settings.hasOnboarded
+        fresh.checksForUpdates = settings.checksForUpdates
         settings = fresh
     }
 }
