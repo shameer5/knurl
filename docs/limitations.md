@@ -30,7 +30,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 - **Brightness on an external monitor of any kind.** Only the built-in display was connected during development. The code follows the DDC/CI standard and sends the same bytes as the open-source MonitorControl.
 - **macOS 14 and 15.** There a blur and the bordered buttons stand in for Liquid Glass. That path compiles, and the pictures in the README are drawn with it, but the app has not been run on those systems.
 - **Intel Macs, other MacBook models, external trackpads.** The universal build's x86_64 half has never been started.
-- **Signing with a certificate of your own.** The build script supports it; no such certificate existed where a check could use it.
+- **Whether a certificate of your own keeps the Accessibility permission.** Signing with one was run by hand once, on macOS 26.5.2. The script signed three builds in a row and macOS's own check passed each. The three had three code hashes and one designated requirement, which is what macOS goes by to tell whether two builds are the same app. Nobody has yet granted access to such a build, rebuilt it, and seen the permission still there.
 - **The update check from inside the app.** No test and no check asks GitHub. By hand, once, on macOS 26.5.2: the question was sent to a listener on the same Mac and read there (seven lines, none about the Mac), and the same code then asked GitHub and read `v0.1.0` out of the answer. The app itself has not been watched doing it, and it has never seen a release newer than the one it is.
 
 ## Used by hand, never measured

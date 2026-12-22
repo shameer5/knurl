@@ -32,7 +32,9 @@ BUNDLE_ID="${BUNDLE_ID:-com.shameer.knurl}"
 # A certificate you made yourself is only good for telling macOS that two builds are the same app.
 LOCAL_ID="Knurl Signing"
 if [[ -z "${SIGN_ID:-}" ]]; then
-    if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$LOCAL_ID\""; then SIGN_ID="$LOCAL_ID"; else SIGN_ID="-"; fi
+    # Not `find-identity -v`: that lists trusted identities only, and a certificate you made yourself is not
+    # trusted until you say so in Keychain Access. codesign signs with it either way.
+    if security find-identity -p codesigning 2>/dev/null | grep -q "\"$LOCAL_ID\""; then SIGN_ID="$LOCAL_ID"; else SIGN_ID="-"; fi
 fi
 if [[ $DEV == 1 ]]; then
     CONFIG=debug
@@ -155,14 +157,19 @@ if [[ "$SIGN_ID" == "$LOCAL_ID" ]]; then
     # is bounded, and without an answer the build is signed ad-hoc as before.
     codesign "${SIGN_ARGS[@]}" "$APP" &
     SIGNING=$!
-    ( sleep 45; kill "$SIGNING" 2>/dev/null ) &
+    # The timer writes nowhere. Otherwise its sleep outlives the build and holds a pipe open for 45 seconds.
+    ( sleep 45; kill "$SIGNING" 2>/dev/null ) >/dev/null 2>&1 &
     WATCH=$!
-    if wait "$SIGNING"; then
-        kill "$WATCH" 2>/dev/null || true
-    else
-        kill "$WATCH" 2>/dev/null || true
+    SIGNED=0
+    wait "$SIGNING" 2>/dev/null || SIGNED=$?
+    # Stopped quietly: the shell would otherwise report the timer as "Terminated" in a build that went well.
+    { kill "$WATCH" && wait "$WATCH"; } 2>/dev/null || true
+    if [[ $SIGNED != 0 ]]; then
         echo "build-app: could not sign with \"$LOCAL_ID\" (was the keychain's question answered with Always Allow?). Signing ad-hoc." >&2
         SIGN_ID="-"
+        # A codesign that was stopped leaves its half-written copy of the binary behind. Signed in, it is a
+        # sealed file that is gone a moment later, and the check below fails.
+        find "$APP" -name '*.cstemp' -delete
         codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
     fi
 else

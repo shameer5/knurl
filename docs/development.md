@@ -65,9 +65,11 @@ macOS ties the Accessibility permission, and the keychain item behind unlocking 
 A certificate of your own ends that, because every build then counts as the same app:
 
 1. Open Keychain Access. In the menu bar choose Keychain Access, Certificate Assistant, Create a Certificate.
-2. Name it `Knurl Signing`, exactly. Set Identity Type to Self-Signed Root and Certificate Type to Code Signing. Click Create.
+2. Name it `Knurl Signing`, exactly. Set Identity Type to Self Signed Root and Certificate Type to Code Signing. Click Create.
 3. Build as usual. The script finds the certificate by its name. The first time, macOS asks whether `codesign` may use the new key: choose Always Allow. If nobody answers within 45 seconds the build is signed ad-hoc as before.
 4. Grant accessibility once more. From then on it survives rebuilds.
+
+Keychain Access marks such a certificate as not trusted. Leave it so: signing does not need it trusted.
 
 `SIGN_ID` names any other identity. With it the script also turns on the hardened runtime and asks for a secure timestamp, which needs a network connection.
 

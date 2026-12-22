@@ -13,6 +13,10 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 - **Knurl uses the network now, for that one question.** 0.1.0 had no network code at all. The question holds nothing about you, your Mac or the version you run. [Permissions and privacy](README.md#permissions-and-privacy) says what is sent and what is kept.
 - **A copy of 0.1.0 cannot hear about this.** It has no update check, so the first version with one has to be fetched by hand.
 
+### Fixed
+
+- **Building with a certificate of your own.** The build script looked for the certificate among trusted identities only, and one you made yourself is not trusted, so every build was quietly signed ad-hoc. And when the keychain's question went unanswered, the ad-hoc signature that was meant to take over failed its own check. Both work now.
+
 ## [0.1.0] - 2026-12-21
 
 The first version.
