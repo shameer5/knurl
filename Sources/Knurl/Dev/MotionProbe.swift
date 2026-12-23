@@ -26,8 +26,8 @@ enum MotionProbe {
                 if let knock = detector.feed(push: pair.push, turn: pair.turn) {
                     recognizer.knock(knock)
                     let signature = knock.signature.map { String(format: "%+.2f", $0) }.joined(separator: " ")
-                    lines.append(String(format: "  %7.3f s  knock  strength %.4f g  turn %.2f  [%@]  %@",
-                                        knock.time, knock.strength, knock.turn, signature, note()))
+                    lines.append(String(format: "  %7.3f s  knock  strength %.4f g  turn %.2f  snap %.0f a g  [%@]  %@",
+                                        knock.time, knock.strength, knock.turn, knock.snap / knock.strength, signature, note()))
                 }
                 if let verdict = recognizer.poll(at: detector.time, still: detector.isStill) {
                     switch verdict {

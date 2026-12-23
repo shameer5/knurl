@@ -210,7 +210,10 @@ final class Unlocker: ObservableObject {
     }
 
     func unlock() {
-        guard !busy, Session.isLocked else { return }
+        guard !busy, Session.isLocked else {
+            Log.add(.action, busy ? "unlock: still at the last try" : "unlock: the Mac is not locked")
+            return
+        }
         guard !isSpent else {
             Log.add(.action, "unlock: not typing again until the Mac has been unlocked by hand")
             return
@@ -231,6 +234,7 @@ final class Unlocker: ObservableObject {
         Session.wake()
         // The lock screen takes a moment to come up, and a display that was dark swallows the first keys.
         let wait = max(0.6, 1.5 - (now - lockedAt))
+        Log.add(.action, String(format: "unlock: this copy may type and has the password; typing in %.1f s", wait))
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
             attempt(password, by: Route.allCases, typedAny: false)
         }
@@ -238,7 +242,7 @@ final class Unlocker: ObservableObject {
 
     private func attempt(_ password: String, by routes: [Route], typedAny: Bool) {
         guard Session.isLocked else {
-            // Unlocked some other way in the meantime.
+            Log.add(.action, "unlock: unlocked some other way in the meantime")
             busy = false
             return
         }

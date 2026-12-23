@@ -16,6 +16,10 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 ### Fixed
 
 - **Building with a certificate of your own.** The build script looked for the certificate among trusted identities only, and one you made yourself is not trusted, so every build was quietly signed ad-hoc. And when the keychain's question went unanswered, the ad-hoc signature that was meant to take over failed its own check. Both work now.
+- **Taps on one spot refused as "landed in different places".** The way a knock turned the case was read from an average that the case's own swing back could flip. It is now read from the first swing. On recorded taps, 23 of 23 are accepted where 14 were.
+- **Motion samples lost between the two sensors.** About 1.6 % of samples were thrown away while pairing the accelerometer with the gyroscope, sometimes the start of a tap. None are lost now.
+- **Knocks on the desk taken for taps.** A knock that is hard for how little it snaps the case round came up through the desk, and is ignored.
+- **Soft taps called a bump on the desk.** A soft tap's sharpest reading counts as tipping the case when its average is lost in the sensor's noise.
 
 ## [0.1.0] - 2026-12-21
 

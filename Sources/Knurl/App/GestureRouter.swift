@@ -158,7 +158,10 @@ final class GestureRouter {
     /// `span` is when the gesture happened, if that was a while ago; otherwise it is now.
     private func fire(_ slot: ActionSlot, over span: ClosedRange<Double>? = nil) {
         let action = settings[slot]
-        guard settings.enabled, action != .none else { return }
+        guard settings.enabled, action != .none else {
+            Log.add(.action, "\(slot.title) → " + (settings.enabled ? "nothing is set for it" : "Knurl is switched off"))
+            return
+        }
         // At the lock screen anyone can reach the trackpad. Only what the keyboard's own media keys do there is done.
         guard action.kind.worksWhileLocked || !Session.isLocked else {
             Log.add(.action, "\(slot.title) → \(action.title): not while the Mac is locked")

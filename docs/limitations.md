@@ -26,7 +26,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 
 ## Never run for real
 
-- **Unlocking with a tap at a real lock screen.** Whether the motion sensor still reports there, and whether macOS takes the password from either of the two ways Knurl sends it. [Unlocking with a tap](unlock.md#not-proven-yet) says what is checked instead.
+- **Unlocking with a tap at a real lock screen.** Whether macOS takes the password from either of the two ways Knurl sends it. The motion sensor was seen to report there while the display is lit. [Unlocking with a tap](unlock.md#not-proven-yet) says what is checked instead.
 - **Brightness on an external monitor of any kind.** Only the built-in display was connected during development. The code follows the DDC/CI standard and sends the same bytes as the open-source MonitorControl.
 - **macOS 14 and 15.** There a blur and the bordered buttons stand in for Liquid Glass. That path compiles, and the pictures in the README are drawn with it, but the app has not been run on those systems.
 - **Intel Macs, other MacBook models, external trackpads.** The universal build's x86_64 half has never been started.
@@ -36,7 +36,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 ## Used by hand, never measured
 
 - **How often it fires by accident.** The gestures are used by hand and an edge slide was watched end to end, but nobody has counted false triggers or missed gestures over a working day.
-- **Taps beside the trackpad.** How often a real double or triple tap is missed or miscounted, whether typing, clicking, a cup or a knock on the desk ever sets one off, and anything at all on a lap, a bed or another Mac. What exists: made-up knocks shaped like measured ones, and three minutes of ordinary use listened to with nobody tapping. That heard 69 knocks as hard as a tap, which is why a tap is judged by its count and by what else was going on, and not by its strength.
+- **Taps beside the trackpad.** How often a tap is missed or a mistake taken for one over days of ordinary use, and anything at all on a lap, a bed or another Mac. What exists: made-up knocks shaped like measured ones; three minutes of ordinary use listened to with nobody tapping, which heard 69 knocks as hard as a tap, and that is why a tap is not judged by its strength; and one recording of one person on one desk, two minutes of taps and of mistakes made on purpose. On that recording 23 of 23 taps are accepted and 1 of the mistakes is taken for a tap: two knocks on the case itself, which is a double tap to anything the sensor reports. Knocks on the desk softer than 0.028 g were not recorded.
 - **How large a resting palm reads.** Palm rejection ignores contacts longer than the palm cut-off, 22 mm by default. A fingertip was measured at 8 to 11 mm; a palm has not been measured.
 - **Hand fitting's rules.** Edge width is the deepest landing plus 2 mm, and palm cut-off is twice the widest fingertip. Both are reasoning, not the result of measuring many hands.
 - **The timing guesses.** The 70 ms settle time, the 40 ms gap that tells a double tap from one flickering contact, and the window in which the click that follows a tap is swallowed.

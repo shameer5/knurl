@@ -36,9 +36,11 @@ Knurl keeps the password in your login keychain, in an item that only this copy 
 
 ## Not proven yet
 
-It has not been run at a real lock screen. Two things are open: whether the motion sensor still reports there, and whether macOS takes the password from either of the two ways Knurl sends it. No automated check can find out without locking the Mac.
+Whether macOS takes the password from either of the two ways Knurl sends it has not been seen at a real lock screen. No automated check can find out without locking the Mac.
 
-One part has been seen at a real lock screen: with the Mac locked, Knurl read it as locked.
+Seen at a real lock screen: with the Mac locked, Knurl read it as locked, and the motion sensor still reported and taps were heard while the display was lit. The display goes dark about five seconds after locking if nothing touches the Mac, and Knurl switches the sensor off with it: wake the display first, with any key, and then tap.
+
+A copy of Knurl that was rebuilt is a different app to macOS until it is signed with the same certificate. Accessibility then stays switched on in System Settings while macOS refuses the new copy, and the saved password is not readable by it. Grant access again from Knurl's own Settings, General, and enter the password again. The developer build's tap journal says which of the two stopped an unlock.
 
 What is checked: the keychain round trip, that a copy of the app which did not save the password is refused without a question, that the lock state reads as unlocked when it is, and which actions may run while the Mac is locked.
 

@@ -26,12 +26,18 @@ enum Log {
     static func add(_ category: Category, _ message: @autoclosure () -> String) {
         let text = message()
         let time = Date()
+        // What a tap on the case led to also goes in the tap journal, and why an unlock stopped: at a lock
+        // screen there is no console to read, and one try has to say which step refused.
+        if tapJournalLines.contains(where: text.hasPrefix) { journal(text, in: "palm-taps-journal.txt") }
         if Thread.isMainThread {
             store.append(time: time, category: category, message: text)
         } else {
             DispatchQueue.main.async { store.append(time: time, category: category, message: text) }
         }
     }
+
+    private static let tapJournalLines = ["unlock: ", "Double tap beside the trackpad → ", "Triple tap beside the trackpad → ",
+                                          "motion sensor ", "the motion sensor ", "the keychain would not give "]
 
     /// The developer build also keeps some lines in a file under `~/Library/Logs/Knurl`, to be read after the
     /// fact. What may go in one is said where it is written. The release build has no such thing: this is

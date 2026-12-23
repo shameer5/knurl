@@ -78,7 +78,8 @@ Taps beside the trackpad are heard by a sensor that also feels typing, clicking 
 - A third knock keeps step with the first two: slow, slow, quick is not a triple tap. A fourth knock cancels the lot.
 - Each knock stands out from what the case was already doing, so the ringing of one knock is not taken for the next, and on a train the bar rises by itself.
 - A knock with less than a third of the strength of the strongest one is a stray. It is not counted, and it is not held against the tap.
-- The knocks tipped the case, and not in opposite directions. A bump that comes up through the desk lifts the whole Mac and tips nothing.
+- The knocks landed on the case. A tap there snaps the case round, sharply for its strength, and the gyroscope shows it before the accelerometer shows the knock. A knock on the desk comes up through the feet and turns the Mac slowly or not at all: one such knock among them and it is not a tap.
+- The knocks did not swing the case opposite ways, which one finger on one spot does not do. The way is read from the first swing alone, because the case swings straight back.
 - No key, mouse button or trackpad touch from 0.3 s before the first knock on. Typing never counts, and neither does a tap on a corner.
 - The Mac is lying still, not being carried or shifted.
 

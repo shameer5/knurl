@@ -5,8 +5,8 @@ import Foundation
 // The sensor gives acceleration and rotation 800 times a second. A tap on the case is a short jolt in both.
 // `MotionPairer` lines the two up, `KnockDetector` finds the jolts, and `PalmTapRecognizer` counts them: two in
 // a row are a double tap, three a triple tap. Counting is what the sensor does well, because it is a matter of
-// when. Where on the case a tap landed shows only in how the case tips, and a soft tap tips it less than the
-// sensor's own noise, so the place is not used to tell one gesture from another.
+// when. Where on the case a tap landed shows only in which way the case first swings. That is used to refuse
+// knocks that swung it opposite ways, and not to tell one gesture from another.
 
 /// Three numbers along the sensor's axes.
 public struct Vec3: Equatable, Sendable {
@@ -33,11 +33,12 @@ public struct Vec3: Equatable, Sendable {
 public struct MotionReport: Equatable, Sendable {
     public static let length = 22
 
-    /// Goes up by one with every sample. Each sensor counts from its own start.
+    /// Goes up by one with every sample. Each sensor counts from its own start, and starts over after 65 535.
     public var count: UInt32
     public var value: Vec3
     /// A number the sensor hub puts on both sensors' reports. It changes every sixteen samples,
-    /// for both at the same sample, which is what lets `MotionPairer` line the two up.
+    /// for both at the same sample, which is what lets `MotionPairer` line the two up. It is not a clock:
+    /// the same number comes back, sometimes only two changes later.
     public var stamp: UInt32
 
     public init(count: UInt32, value: Vec3, stamp: UInt32) {
@@ -80,8 +81,11 @@ public struct MotionPairer: Sendable {
     /// Where each sensor's stamp last changed.
     private var edges: [[MotionReport]] = [[], []]
     private var sinceEdge = [0, 0]
-    /// How far the accelerometer's count runs ahead of the gyroscope's for the same moment.
-    private var offset: UInt32?
+    /// How far the accelerometer's count runs ahead of the gyroscope's for the same moment. The sensors count
+    /// in sixteen bits, so this is kept in sixteen.
+    private var offset: UInt16?
+    /// An offset that one change of stamp has said and the next has not yet said again.
+    private var doubted: UInt16?
     private var byArrival = false
 
     /// A sensor that has gone this many reports without its stamp changing does not have one.
@@ -99,7 +103,16 @@ public struct MotionPairer: Sendable {
             edges[me] = Array((edges[me] + [report]).suffix(2))
             // The other sensor's stamp changed to the same number at the same moment.
             if let match = edges[other].last(where: { $0.stamp == report.stamp }) {
-                offset = me == 0 ? report.count &- match.count : match.count &- report.count
+                let said = UInt16(truncatingIfNeeded: me == 0 ? report.count &- match.count : match.count &- report.count)
+                // One change in twenty brings back the number from two changes before, and then the match is
+                // with the other sensor's older report, 32 samples out. Acting on that threw away the eight
+                // samples in hand, 333 of them in 22 seconds, the start of a tap among them. The sensors do
+                // not drift apart, so a new offset is believed once two changes in a row have said it.
+                if offset == nil || said == offset || said == doubted {
+                    (offset, doubted) = (said, nil)
+                } else {
+                    doubted = said
+                }
                 byArrival = false
             }
         }
@@ -117,7 +130,7 @@ public struct MotionPairer: Sendable {
         var pairs: [Pair] = []
         while let push = waiting[0].first, let turn = waiting[1].first {
             // Above zero: the accelerometer's report is newer than the one that belongs to this turn.
-            let lead = offset.map { Int32(bitPattern: push.count &- turn.count &- $0) } ?? 0
+            let lead = offset.map { Int16(bitPattern: UInt16(truncatingIfNeeded: push.count &- turn.count) &- $0) } ?? 0
             guard offset != nil || byArrival else { break }
             if lead <= 0 { waiting[0].removeFirst() }
             if lead >= 0 { waiting[1].removeFirst() }
@@ -138,13 +151,23 @@ public struct Knock: Equatable, Sendable {
     /// Which way the case first moved: three numbers for the push sideways, three for the turn, each a direction
     /// one long. A part is all zeros if there was too little of it to tell.
     public var signature: [Double]
+    /// The sharpest the case turned as the knock landed: the gyroscope's largest single reading, in degrees per
+    /// second. A tap on the case snaps it round; a knock that comes up through the desk turns it slowly.
+    /// A knock nobody measured is held to nothing.
+    public var snap: Double
 
-    public init(time: Double, strength: Double, turn: Double, signature: [Double]) {
+    public init(time: Double, strength: Double, turn: Double, signature: [Double], snap: Double = .infinity) {
         self.time = time
         self.strength = strength
         self.turn = turn
         self.signature = signature
+        self.snap = snap
     }
+}
+
+public extension Knock {
+    /// How alike two knocks moved the case, from −1 (opposite ways) to 1 (the same way).
+    func likeness(to other: Knock) -> Double { Signature.likeness(signature, other.signature) }
 }
 
 /// Every number here was measured on a MacBook Air lying on a desk. The note "What the motion sensor says" in
@@ -171,6 +194,12 @@ public struct KnockConfig: Equatable, Sendable {
     /// A turn slower than this, in degrees per second averaged over ten milliseconds, is not told apart from the
     /// gyroscope's noise, which reached 0.29 in twelve seconds of rest.
     public var leastTurn = 0.35
+    /// One reading of the gyroscope smaller than this, in degrees per second, is not told apart from its noise
+    /// either: in the quietest second of four recordings a resting reading strayed 0.30 to 0.41 from the average.
+    public var leastSwing = 0.5
+    /// The gyroscope shows a knock before the accelerometer does, which smooths what it reports: its swing began
+    /// 12 to 17 milliseconds before the knock in every tap that was recorded. It is looked for from this long before.
+    public var lead = 0.030
     /// A push sideways smaller than this, in g, says nothing either: the resting sensor reaches 0.002.
     public var leastSideways = 0.003
     /// A Mac that is being carried is not listened to: its acceleration, smoothed over a tenth of a second, may
@@ -309,16 +338,24 @@ public struct KnockDetector: Sendable {
         }
         let push = Self.firstMotion(sideways, least: config.leastSideways)
 
-        // The case turns in one short pulse as the tap lands. Eight samples are averaged, which takes the
-        // gyroscope's noise down to a third, and the pulse is looked for from twenty milliseconds before the knock.
+        // How fast the case turned as the tap landed. Eight samples are averaged, which takes the gyroscope's
+        // noise down to a third, and the turn is looked for from twenty milliseconds before the knock.
         var turn = Vec3.zero
         for newest in 1...(heard + 9) {
             let pulse = mean(of: turns, back: newest...(newest + 7)) - turnRest
             if pulse.length > turn.length { turn = pulse }
         }
-        if turn.length < config.leastTurn { turn = .zero }
+
+        // Which way it turned is read from the single readings. The case answers a tap with one sharp swing of
+        // two or three samples and then swings back as far or further, so the average points now one way and
+        // now the other for taps on one spot. The first swing points the same way every time.
+        let swings = (1...min(heard + count(config.lead), turns.count)).reversed().map { turns[back: $0] - turnRest }
+        let snap = swings.map(\.length).max() ?? 0
+        let way = Self.firstSwing(swings, least: config.leastSwing)
+        // A soft tap's average is lost in the noise while its sharpest reading still stands well clear of it.
+        if turn.length < config.leastTurn, snap < config.leastSwing { turn = .zero }
         return Knock(time: Double(knock.start) / config.sampleRate, strength: knock.peak, turn: turn.length,
-                     signature: [push.x, push.y, push.z, turn.unit.x, turn.unit.y, turn.unit.z])
+                     signature: [push.x, push.y, push.z, way.x, way.y, way.z], snap: snap)
     }
 
     private func mean(of ring: Ring<Vec3>, back range: ClosedRange<Int>) -> Vec3 {
@@ -335,6 +372,19 @@ public struct KnockDetector: Sendable {
         var end = start
         while end + 1 < sizes.count, sizes[end + 1] >= sizes[end] { end += 1 }
         return burst[start...end].reduce(Vec3.zero, +).unit
+    }
+
+    /// The way a burst of turning first swings: from the first reading that stands clear of the noise and of
+    /// the burst's own beginnings, for as long as the readings keep turning that way.
+    static func firstSwing(_ burst: [Vec3], least: Double) -> Vec3 {
+        guard let peak = burst.map(\.length).max(), peak >= least,
+              let start = burst.firstIndex(where: { $0.length >= max(least, peak * 0.25) }) else { return .zero }
+        var swing = burst[start]
+        for reading in burst[(start + 1)...] {
+            guard reading.dot(swing) > 0 else { break }
+            swing = swing + reading
+        }
+        return swing.unit
     }
 }
 
@@ -405,6 +455,11 @@ public struct PalmTapConfig: Equatable, Sendable {
     /// sensor's noise and two taps on one spot can come out a right angle apart; taps on opposite sides of
     /// the case come out opposite.
     public var alike = -0.5
+    /// A tap on the case snaps it round: in 57 recorded taps the gyroscope's sharpest reading came to 87 degrees
+    /// per second or more for each g of the knock. A knock on the desk reaches the Mac through its feet and
+    /// turns it slowly: 19 to 46 in 19 of 21, and 58 and 85 in the other two. A knock under this many is not a
+    /// tap on the case, and one such knock is enough to say the others were not either.
+    public var leastSnap = 50.0
     /// A knock reaches the recognizer this long after it began, because the detector hears it out first.
     public var hearing = 0.04
 
@@ -424,7 +479,8 @@ public struct PalmTapRecognizer: Sendable {
         case outOfStep
         /// The knocks moved the case in different ways: not one finger on one spot.
         case unlike
-        /// The case was jolted but did not tip. A tap on the case tips it; a bump that comes up through the desk does not.
+        /// The case was jolted but did not tip, or a knock was hard for how little it snapped the case round.
+        /// A tap on the case does both; a bump that comes up through the desk does neither.
         case throughTheDesk
     }
 
@@ -513,8 +569,9 @@ public struct PalmTapRecognizer: Sendable {
         let knocks = pending
         pending = []
         guard let count = PalmCount(rawValue: knocks.count) else { return .ignored(.alone) }
-        guard knocks.contains(where: { $0.turn > 0 }) else { return .ignored(.throughTheDesk) }
-        for (one, next) in zip(knocks, knocks.dropFirst()) where Signature.likeness(one.signature, next.signature) < config.alike {
+        guard knocks.contains(where: { $0.turn > 0 }),
+              !knocks.contains(where: { $0.snap < $0.strength * config.leastSnap }) else { return .ignored(.throughTheDesk) }
+        for (one, next) in zip(knocks, knocks.dropFirst()) where one.likeness(to: next) < config.alike {
             return .ignored(.unlike)
         }
         return .tap(PalmTap(count: count, first: knocks[0].time, time: time, knocks: knocks))

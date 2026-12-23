@@ -656,3 +656,211 @@ private struct Bench {
         #expect(ActionSlot.allCases.count == 6)
     }
 }
+
+// What follows is shaped like what the motion sensor of a MacBook Air (13-inch, M4) sent on 23 December 2026,
+// while its owner tapped the case, knocked on the desk beside it and bumped it by mistake. The numbers are
+// made up to that shape; nothing the sensor said is kept.
+
+@Suite struct PairingWhatTheSensorsReallySend {
+    /// Eight samples at a time, each sensor in its own batch, with the counts and stamps given.
+    static func pairs(samples: Range<Int>, gyroscopeFirst: Bool,
+                      count: (MotionPairer.Stream, Int) -> UInt32, stamp: (Int) -> UInt32) -> [MotionPairer.Pair] {
+        var pairer = MotionPairer()
+        var out: [MotionPairer.Pair] = []
+        for batch in stride(from: samples.lowerBound, to: samples.upperBound, by: 8) {
+            let order: [MotionPairer.Stream] = gyroscopeFirst ? [.gyroscope, .accelerometer] : [.accelerometer, .gyroscope]
+            for stream in order {
+                for s in batch..<batch + 8 {
+                    let value = stream == .accelerometer ? Vec3(Double(s), 0, 0) : Vec3(0, Double(s), 0)
+                    out += pairer.feed(stream, MotionReport(count: count(stream, s), value: value, stamp: stamp(s)))
+                }
+            }
+        }
+        return out
+    }
+
+    static func usual(_ stream: MotionPairer.Stream, _ s: Int) -> UInt32 {
+        UInt32(stream == .accelerometer ? s + 1000 : s - 67)
+    }
+
+    /// Every sample from the first pair on, once and in order.
+    static func losesNothing(_ pairs: [MotionPairer.Pair]) -> Bool {
+        pairs.allSatisfy { $0.push.x == $0.turn.y } && zip(pairs, pairs.dropFirst()).allSatisfy { $1.push.x == $0.push.x + 1 }
+    }
+
+    @Test func aStampThatComesBackTwoChangesLaterLosesNoSample() {
+        // The stamp is not a clock. Of 1052 changes in 22 seconds, 52 brought back the number from two changes
+        // before, and the other sensor's report with that older number is still at hand when it does.
+        let stamps: [UInt32] = [1_565_824, 1_564_032, 1_565_824, 1_566_336]
+        for gyroscopeFirst in [true, false] {
+            // The stamp changes part of the way through a batch, as it mostly does.
+            let pairs = Self.pairs(samples: 100..<900, gyroscopeFirst: gyroscopeFirst, count: Self.usual) { stamps[$0 / 16 % 4] }
+            #expect(pairs.count > 750)
+            #expect(Self.losesNothing(pairs))
+        }
+    }
+
+    @Test func countsThatStartOverLoseNoSample() {
+        // The sensors count in sixteen bits: after 65 535 comes 0, every 82 seconds, for each at its own moment.
+        for gyroscopeFirst in [true, false] {
+            let pairs = Self.pairs(samples: 100..<1700, gyroscopeFirst: gyroscopeFirst,
+                                   count: { UInt32(($1 + ($0 == .accelerometer ? 65_000 : 64_300)) % 65_536) },
+                                   stamp: { PairingTheSensors.report(.accelerometer, $0).stamp })
+            #expect(pairs.count > 1550)
+            #expect(Self.losesNothing(pairs))
+        }
+    }
+
+    @Test func aSensorThatReallySkippedIsFollowed() {
+        // The gyroscope misses a count at sample 400. From then on the same moment is one count further apart,
+        // and the pairs say so once two stamp changes have.
+        let pairs = Self.pairs(samples: 100..<900, gyroscopeFirst: true,
+                               count: { $0 == .gyroscope && $1 >= 400 ? Self.usual($0, $1) + 1 : Self.usual($0, $1) },
+                               stamp: { PairingTheSensors.report(.accelerometer, $0).stamp })
+        #expect(pairs.count > 700)
+        #expect(pairs.filter { $0.push.x < 400 || $0.push.x >= 448 }.allSatisfy { $0.push.x == $0.turn.y })
+        #expect(pairs.last?.push.x == 899)
+    }
+}
+
+/// A made-up knock as the sensor really shows one. The gyroscope answers first, about twelve milliseconds before
+/// the accelerometer, which smooths what it reports. A tap on the case snaps it round: one sharp swing of two
+/// samples, then a swing back that is now smaller and now larger than the first. A knock on the desk comes up
+/// through the feet and turns the case in one slow swell, with the push and no sooner.
+private struct Recorded {
+    var at: Double
+    /// Acceleration at the top of the first bounce, in g.
+    var push: Vec3
+    /// The gyroscope's first swing, in degrees per second.
+    var swing: Vec3
+    /// How large the swing back is beside the first.
+    var back = 0.75
+    /// How long before the push the gyroscope answers, in seconds. Nothing for a knock on the desk.
+    var lead = 0.0125
+    var onTheCase = true
+
+    /// A tap on the case: 3.5 degrees per second for 0.03 g. Which way it swings goes with the spot.
+    static func tap(at time: Double, size: Double = 1, way: Vec3 = Vec3(1, 0.2, 0), back: Double = 0.75, lead: Double = 0.0125) -> Recorded {
+        Recorded(at: time, push: Vec3(0, 0, -0.03) * size, swing: way.unit * (3.5 * size), back: back, lead: lead)
+    }
+
+    /// A knock on the desk beside the Mac: harder than any tap, and thirty degrees per second for each g of it.
+    static func onTheDesk(at time: Double, g: Double = 0.2) -> Recorded {
+        Recorded(at: time, push: Vec3(0, 0, -g), swing: Vec3(1, -0.2, 0).unit * (30 * g), onTheCase: false)
+    }
+
+    func turn(at time: Double) -> Vec3 {
+        guard onTheCase else {
+            let since = time - at
+            return since < 0 || since > 0.01 ? .zero : swing * sin(.pi * since / 0.01)
+        }
+        // Counted in whole samples, so that the first swing is two of them whatever the arithmetic makes of the time.
+        switch Int(((time - at + lead) * 800).rounded()) {
+        case 0, 1: return swing
+        case 2, 3, 4: return swing * -back
+        default: return .zero
+        }
+    }
+}
+
+/// Feeds made-up knocks of that shape through the detector and the recognizer, over the sensor's own noise.
+private struct Rig {
+    var detector = KnockDetector()
+    var recognizer = PalmTapRecognizer()
+    var knocks: [Knock] = []
+    var verdicts: [PalmTapRecognizer.Verdict] = []
+    private var seed: UInt64 = 7
+
+    var counts: [Int] {
+        verdicts.compactMap { if case let .tap(tap) = $0 { tap.count.rawValue } else { nil } }
+    }
+
+    private mutating func noise() -> Double {
+        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+        return Double(seed >> 33) / Double(1 << 31) * 2 - 1
+    }
+
+    init(seconds: Double, _ made: [Recorded]) {
+        for sample in 0..<Int(seconds * 800) {
+            let time = Double(sample) / 800
+            var push = Vec3(0, 0, -1) + Vec3(noise(), noise(), noise()) * 0.0003
+            var turn = Vec3(noise(), noise(), noise()) * 0.17
+            for knock in made {
+                let since = time - knock.at
+                push = push + knock.push * (since < 0 ? 0 : exp(-since / 0.08) * sin(2 * .pi * 40 * since) / 0.925)
+                turn = turn + knock.turn(at: time)
+            }
+            if let knock = detector.feed(push: push, turn: turn) {
+                knocks.append(knock)
+                recognizer.knock(knock)
+            }
+            if let verdict = recognizer.poll(at: detector.time, still: detector.isStill) { verdicts.append(verdict) }
+        }
+    }
+}
+
+@Suite struct KnocksAsTheSensorShowsThem {
+    static func way(_ knock: Knock) -> Vec3 {
+        Vec3(knock.signature[3], knock.signature[4], knock.signature[5])
+    }
+
+    @Test func theWayIsThatOfTheFirstSwingHoweverLargeTheSwingBack() throws {
+        for back in [0.4, 0.75, 1.2] {
+            let rig = Rig(seconds: 2, [.tap(at: 1, back: back)])
+            let knock = try #require(rig.knocks.first)
+            #expect(rig.knocks.count == 1)
+            #expect(Self.way(knock).dot(Vec3(1, 0.2, 0).unit) > 0.9, "swing back \(back): \(knock.signature)")
+        }
+    }
+
+    @Test func theSwingIsFoundAsFarAheadOfTheKnockAsItComes() throws {
+        // It began 12 to 17 milliseconds before the knock in every tap that was recorded.
+        for lead in [0.00625, 0.0125, 0.02] {
+            let rig = Rig(seconds: 2, [.tap(at: 1, way: Vec3(-0.3, 1, 0), lead: lead)])
+            let knock = try #require(rig.knocks.first)
+            #expect(Self.way(knock).dot(Vec3(-0.3, 1, 0).unit) > 0.9, "lead \(lead): \(knock.signature)")
+        }
+    }
+
+    @Test func aSoftTapStillTurnedTheCase() throws {
+        // The softest tap that was recorded, 0.019 g, turned the case 2.1 degrees per second in its sharpest
+        // reading and 0.45 averaged over ten milliseconds, which is barely over what that average needs to count.
+        // A tap a little softer has to count too: its one reading stands four times clear of the gyroscope's noise.
+        let rig = Rig(seconds: 2, [.tap(at: 1, size: 0.4, back: 0.4)])
+        let knock = try #require(rig.knocks.first)
+        #expect(knock.strength < 0.016)
+        #expect(knock.turn > 0)
+        #expect(Self.way(knock).dot(Vec3(1, 0.2, 0).unit) > 0.9, "\(knock.signature)")
+    }
+}
+
+@Suite struct TapsAsTheSensorShowsThem {
+    @Test func tapsOnOneSpotAreATapThoughTheirSwingsBackDiffer() {
+        // What the owner's journal called "the taps landed in different places": 7 of 10 triple taps on one spot.
+        #expect(Rig(seconds: 2, [.tap(at: 1, back: 0.4), .tap(at: 1.2, back: 1.2)]).counts == [2])
+        #expect(Rig(seconds: 2.5, [.tap(at: 1, back: 1.2), .tap(at: 1.3, back: 0.4), .tap(at: 1.6, back: 0.75)]).counts == [3])
+    }
+
+    @Test func softTapsAreATap() {
+        #expect(Rig(seconds: 2, [.tap(at: 1, size: 0.4, back: 0.4), .tap(at: 1.25, size: 0.4, back: 0.4)]).counts == [2])
+    }
+
+    @Test func tapsOnOppositeSpotsAreStillNotATap() {
+        let rig = Rig(seconds: 2, [.tap(at: 1, way: Vec3(1, 0.2, 0)), .tap(at: 1.2, way: Vec3(-1, -0.2, 0))])
+        #expect(rig.verdicts == [.ignored(.unlike)])
+    }
+
+    @Test func knocksOnTheDeskAreNotATap() {
+        // Three pairs of these were taken for double taps: 0.45 and 0.42 g, 0.21 and 0.24 g, 0.11 and 0.20 g.
+        let rig = Rig(seconds: 2, [.onTheDesk(at: 1, g: 0.2), .onTheDesk(at: 1.25, g: 0.24)])
+        #expect(rig.knocks.count == 2)
+        #expect(rig.verdicts == [.ignored(.throughTheDesk)])
+    }
+
+    @Test func aTapWithAKnockOnTheDeskIsNotATap() {
+        // One knock that came through the desk is enough: two taps on the case are both on the case.
+        let rig = Rig(seconds: 2, [.tap(at: 1, size: 1.5), .onTheDesk(at: 1.25, g: 0.06)])
+        #expect(rig.knocks.count == 2)
+        #expect(rig.verdicts == [.ignored(.throughTheDesk)])
+    }
+}

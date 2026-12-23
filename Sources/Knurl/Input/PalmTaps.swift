@@ -28,6 +28,8 @@ final class PalmTaps {
     private var recognizer = PalmTapRecognizer()
     /// Hears what the detector above is set too coarse for, so Settings can say that a tap was too soft.
     private var faint = KnockDetector()
+    /// The latest few knocks, for the journal to say how a run that was turned down looked.
+    private var lately: [Knock] = []
 
     private static let leftOnKey = "motionSensorLeftOn"
 
@@ -60,7 +62,7 @@ final class PalmTaps {
                 sensor.stop()
                 sensor.listen(nil)
                 UserDefaults.standard.set(false, forKey: Self.leftOnKey)
-                Log.add(.motion, "motion sensor off")
+                Log.add(.motion, "motion sensor off" + (screenAsleep ? ": the display went to sleep" : ""))
             } else if UserDefaults.standard.bool(forKey: Self.leftOnKey) {
                 // The last run was killed with the sensor on. Nothing else switches it off.
                 MotionSensor.switchOff()
@@ -104,7 +106,8 @@ final class PalmTaps {
             func uptime(of time: Double) -> Double { ProcessInfo.processInfo.systemUptime - (detector.time - time) }
             if let knock = detector.feed(push: pair.push, turn: pair.turn) {
                 recognizer.knock(knock)
-                Log.add(.motion, String(format: "knock %.3f g, turn %.2f°/s", knock.strength, knock.turn))
+                lately = Array((lately + [knock]).suffix(4))
+                Log.add(.motion, String(format: "knock %.3f g, turn %.2f°/s, snap %.0f a g", knock.strength, knock.turn, knock.snap / knock.strength))
                 let (began, moving) = (uptime(of: knock.time), !detector.isStill)
                 DispatchQueue.main.async { self.felt(knock.strength / threshold, began: began, moving: moving, bar: threshold) }
             }
@@ -119,7 +122,10 @@ final class PalmTaps {
             switch verdict {
             case let .ignored(reason):
                 Log.add(.motion, "knocks ignored: \(reason.explanation)")
-                if reason != .alone { Self.journal("ignored: \(reason.explanation)") }
+                // With the last few knocks of the run, those of the last two seconds.
+                let run = lately.filter { detector.time - $0.time < 2 }
+                if reason != .alone { Self.journal("ignored: \(reason.explanation)  \(Self.numbers(run, bar: threshold))") }
+                lately = []
                 DispatchQueue.main.async { PalmTapFeed.shared.refused(reason.explanation, isAlone: reason == .alone) }
             case let .tap(tap):
                 let (began, strengths) = (uptime(of: tap.first), tap.knocks.map { $0.strength / threshold })
@@ -144,14 +150,19 @@ final class PalmTaps {
         let sizes = strengths.map { String(format: "%.1f×", $0) }.joined(separator: " ")
         if let reason = Self.disturbance(since: span.lowerBound - Self.clearBefore) {
             Log.add(.motion, "\(name) ignored: \(reason)")
-            Self.journal("\(name) \(sizes) ignored: \(reason)")
+            Self.journal("\(name) \(sizes) ignored: \(reason)  \(Self.numbers(tap.knocks))")
             PalmTapFeed.shared.settle(strengths, .ignored(reason), bar: bar)
             return
         }
         let locked = Session.isLocked
         let effect = settings.effect(of: tap.count, locked: locked, rehearsing: isRehearsing)
         Log.add(.motion, name + (effect == .nothing ? ", shown in the tour and not acted on" : ""))
-        Self.journal("\(name) \(sizes)")
+        let led = switch effect {
+        case .unlock: "locked, unlocking"
+        case .act: locked ? "locked, acted on" : "acted on"
+        case .nothing: "only shown in the tour"
+        }
+        Self.journal("\(name) \(sizes)  \(Self.numbers(tap.knocks)), \(led)")
         PalmTapFeed.shared.settle(strengths, .tap(tap.count), bar: bar)
         // A tap heard on an unlocked Mac is word that someone unlocked it, should macOS not have said so.
         if !locked { Unlocker.shared.seenUnlocked() }
@@ -162,9 +173,19 @@ final class PalmTaps {
         }
     }
 
+    /// How the knocks of a run turned the case: each one's snap for a g of its strength, and how alike
+    /// neighbours were. With `bar`, their strengths first, as many times as hard as a knock has to be.
+    private static func numbers(_ knocks: [Knock], bar: Double? = nil) -> String {
+        let sizes = bar.map { bar in knocks.map { String(format: "%.1f×", $0.strength / bar) }.joined(separator: " ") + "  " } ?? ""
+        let snaps = knocks.map { String(format: "%.0f", $0.snap / $0.strength) }.joined(separator: " ")
+        let alike = zip(knocks, knocks.dropFirst()).map { String(format: "%+.2f", $0.likeness(to: $1)) }.joined(separator: " ")
+        return sizes + "snap \(snaps) a g" + (alike.isEmpty ? "" : ", alike \(alike)")
+    }
+
     /// The developer build keeps a line for every tap and for every run of knocks that was turned down, to tune
-    /// the rules against. Words and strengths only: no samples, and no single knocks, which would be a record
-    /// of every key press. The release build keeps nothing.
+    /// the rules against, and `Log.add` adds what a tap led to. Words, strengths and how each knock turned the
+    /// case: no samples, and no single knocks, which would be a record of every key press. The release build
+    /// keeps nothing.
     private static func journal(_ line: @autoclosure () -> String) {
         #if DEBUG
         Log.journal(line(), in: "palm-taps-journal.txt")
