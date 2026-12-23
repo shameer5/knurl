@@ -262,6 +262,18 @@ extension SettingsRootView {
             Snapshot.Spec("settings-unlock-sheet", size: CGSize(width: 440, height: 280)) {
                 UnlockSheet(done: { _ in }, save: { _ in true }).background(Theme.Palette.background)
             },
+            // The same sheet with a made-up word typed in: as dots, as letters, and refused by the Mac.
+            Snapshot.Spec("settings-unlock-sheet-dots", size: CGSize(width: 440, height: 280)) {
+                UnlockSheet(done: { _ in }, save: { _ in true }, typed: "correct horse 42").background(Theme.Palette.background)
+            },
+            Snapshot.Spec("settings-unlock-sheet-letters", size: CGSize(width: 440, height: 280)) {
+                UnlockSheet(done: { _ in }, save: { _ in true }, typed: "correct horse 42", shown: true)
+                    .background(Theme.Palette.background)
+            },
+            Snapshot.Spec("settings-unlock-sheet-wrong", size: CGSize(width: 440, height: 304)) {
+                UnlockSheet(done: { _ in }, save: { _ in true }, typed: "correct horse 42", refusal: .wrong)
+                    .background(Theme.Palette.background)
+            },
             spec("settings-corner-runshortcut-gone") { $0.bottomRightCorner = .runShortcut("Old Routine") },
             spec("settings-feel", tab: .feel),
             spec("settings-general", tab: .general, accessibility: false),

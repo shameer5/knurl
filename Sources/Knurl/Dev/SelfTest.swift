@@ -396,6 +396,23 @@ enum SelfTest {
             } else {
                 print("SKIP  a password another build saved: the security tool would not make one")
             }
+
+            // The password is checked when it is typed into Settings. Nothing here asks this Mac about anybody's
+            // real password: a user this Mac does not have stands in for a record that is missing, and made-up
+            // answers stand in for the Mac's own.
+            check("a password for a user this Mac does not have cannot be checked",
+                  LoginPassword.check(word, for: "knurl-selftest-\(UInt32.random(in: 0...UInt32.max))") == .unchecked)
+            let known = LoginPassword.canCheck()
+            check("this Mac has this user's record to check a password against", known, known ? "" : "passwords are saved unchecked here")
+            var kept: [String] = []
+            let keeps: (String) -> Bool = { kept.append($0); return true }
+            check("a password this Mac refuses is never saved",
+                  LoginPassword.keep(word, judged: .wrong, savedBy: keeps) == .wrong && kept.isEmpty)
+            check("one it accepts is saved", LoginPassword.keep(word, judged: .right, savedBy: keeps) == .kept && kept == [word])
+            check("one it cannot check is saved as typed",
+                  LoginPassword.keep(word, judged: .unchecked, savedBy: keeps) == .kept && kept == [word, word])
+            check("and a keychain that will not keep one is said to have refused it",
+                  LoginPassword.keep(word, judged: .right, savedBy: { _ in false }) == .refused)
         }
         if CommandLine.arguments.contains("--overlay") {
             overlayChecks(check)

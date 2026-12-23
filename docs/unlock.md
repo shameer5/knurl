@@ -17,6 +17,10 @@ Three taps are not a secret. With this on, anyone who can touch the Mac while it
 
 Knurl keeps the password in your login keychain, in an item that only this copy of Knurl reads without the keychain asking you. At the lock screen a triple tap makes it type the password and Return.
 
+When you type the password into Settings, Knurl asks this Mac whether it is right, and keeps none that the Mac refuses. A slip shows there, not at the lock screen. Only this Mac's own list of users is asked, never a server, and a wrong password counts as one failed attempt, as it would at the lock screen. An account that this Mac has no record of cannot be checked, and its password is kept as typed.
+
+The field shows dots. The eye beside it shows the letters, and hides them again.
+
 ## What keeps the password out of the wrong place
 
 - Knurl types only while macOS says the Mac is locked and your own session has the screen, and checks again before every key.
@@ -38,7 +42,7 @@ Knurl keeps the password in your login keychain, in an item that only this copy 
 
 On one Mac, a MacBook Air (13-inch, M4) on macOS 26.5, on 23 December 2026: a triple tap at the lock screen unlocked it. The password went straight to the lock screen's own process, and macOS let the user in a third of a second after the Return. The keyboard's way was not needed, and has not been seen to let anyone in.
 
-Also seen there, with a wrong password saved: both ways typed it, macOS refused it both times, and Knurl typed nothing more until the Mac had been unlocked by hand. Knurl does not check the password when you type it into Settings, so a slip there shows only at the lock screen. Switch the feature off and on to type it again.
+Also seen there, with a wrong password saved: both ways typed it, macOS refused it both times, and Knurl typed nothing more until the Mac had been unlocked by hand. The password was not checked when it was typed into Settings then, so the slip showed only at the lock screen. It is checked now.
 
 With the Mac locked, Knurl read it as locked, and the motion sensor still reported and taps were heard while the display was lit. The display goes dark about five seconds after locking if nothing touches the Mac, and Knurl switches the sensor off with it: wake the display first, with any key, and then tap.
 
@@ -46,6 +50,6 @@ No automated check can repeat any of this without locking the Mac. Other Macs an
 
 A copy of Knurl that was rebuilt is a different app to macOS until it is signed with the same certificate. Accessibility then stays switched on in System Settings while macOS refuses the new copy, and the saved password is not readable by it. Grant access again from Knurl's own Settings, General, and enter the password again. The developer build's tap journal says which of the two stopped an unlock.
 
-What is checked: the keychain round trip, that a copy of the app which did not save the password is refused without a question, that the lock state reads as unlocked when it is, and which actions may run while the Mac is locked.
+What is checked: the keychain round trip, that a copy of the app which did not save the password is refused without a question, that a password the Mac refuses is never saved, that this Mac has a record to check one against, that the lock state reads as unlocked when it is, and which actions may run while the Mac is locked. No check asks the Mac about a real password.
 
 If you find a way past any of the guards above, please report it privately: see [SECURITY.md](../SECURITY.md).

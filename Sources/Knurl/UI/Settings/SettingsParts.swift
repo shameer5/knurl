@@ -105,11 +105,32 @@ extension SettingsRootView {
 
     /// Says what unlocking with a tap gives up, and takes the login password if the user still wants it.
     struct UnlockSheet: View {
+        /// What kept a password from being saved.
+        enum Refusal { case wrong, keychain }
+
         /// True once the password is in the keychain.
         let done: (Bool) -> Void
-        var save: (String) -> Bool = { LoginPassword.save($0) }
-        @State private var password = ""
-        @State private var refused = false
+        var save: (String) -> Bool
+        /// What this Mac says about the password, asked before it is saved.
+        var check: (String) -> LoginPassword.Verdict
+        @State private var password: String
+        /// Letters in place of dots. Every time the sheet opens it is dots.
+        @State private var shown: Bool
+        @State private var refusal: Refusal?
+        @State private var checking = false
+        @FocusState private var typing: Bool
+
+        /// `typed`, `shown` and `refusal` are what the sheet opens with, and only its pictures set them.
+        init(done: @escaping (Bool) -> Void, save: @escaping (String) -> Bool = { LoginPassword.save($0) },
+             check: @escaping (String) -> LoginPassword.Verdict = { LoginPassword.check($0) },
+             typed: String = "", shown: Bool = false, refusal: Refusal? = nil) {
+            self.done = done
+            self.save = save
+            self.check = check
+            _password = State(initialValue: typed)
+            _shown = State(initialValue: shown)
+            _refusal = State(initialValue: refusal)
+        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
@@ -126,28 +147,85 @@ extension SettingsRootView {
                      + "this Mac, and switching this off removes it.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                SecureField("Login password", text: $password)
+                HStack(spacing: 8) {
+                    Group {
+                        if shown {
+                            TextField("Login password", text: $password).autocorrectionDisabled()
+                        } else {
+                            SecureField("Login password", text: $password)
+                        }
+                    }
                     .textFieldStyle(.roundedBorder)
+                    .focused($typing)
                     .onSubmit(turnOn)
-                if refused {
-                    Text("The keychain would not keep it.").foregroundStyle(.red)
+                    .disabled(checking)
+                    Button(action: reveal) {
+                        // Both eyes in one width, so the field does not move when they change places.
+                        Image(systemName: shown ? "eye.slash" : "eye").frame(width: 22)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(shown ? "Hide the password" : "Show the password")
+                    .accessibilityLabel(shown ? "Hide the password" : "Show the password")
+                }
+                if let refusal {
+                    Text(refusal == .wrong ? "This Mac did not accept that password." : "The keychain would not keep it.")
+                        .foregroundStyle(.red)
                 }
                 HStack {
+                    if checking {
+                        ProgressView().controlSize(.small)
+                        Text("Checking…").foregroundStyle(.secondary)
+                    }
                     Spacer()
+                    // Not while the Mac is still being asked: its answer would switch on what had just been cancelled.
                     Button("Cancel", role: .cancel) { done(false) }
                         .keyboardShortcut(.cancelAction)
+                        .disabled(checking)
                     Button("Turn On", action: turnOn)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(password.isEmpty)
+                        .disabled(password.isEmpty || checking)
                 }
             }
             .padding(20)
             .frame(width: 440)
+            .onChange(of: password) { refusal = nil }
         }
 
+        /// Asks the Mac about the password first, and saves only one it did not call wrong: a slip here would
+        /// otherwise show only at the lock screen, as a wrong password typed there.
         private func turnOn() {
-            guard !password.isEmpty else { return }
-            if save(password) { done(true) } else { refused = true }
+            guard !password.isEmpty, !checking else { return }
+            let (typed, check) = (password, check)
+            (checking, refusal) = (true, nil)
+            // The Mac takes a moment over a password, and longer over a wrong one.
+            DispatchQueue.global(qos: .userInitiated).async {
+                let verdict = check(typed)
+                DispatchQueue.main.async {
+                    checking = false
+                    switch LoginPassword.keep(typed, judged: verdict, savedBy: save) {
+                    case .kept: done(true)
+                    case .refused: refusal = .keychain
+                    case .wrong:
+                        refusal = .wrong
+                        // The field was off while the Mac was asked. It takes the keyboard back to be corrected.
+                        DispatchQueue.main.async { typing = true }
+                    }
+                }
+            }
+        }
+
+        /// Dots to letters, or back. Another kind of field takes the first one's place, and macOS hands it the
+        /// keyboard with everything selected, so that the next key would wipe the password. The cursor goes to
+        /// the end instead.
+        private func reveal() {
+            shown.toggle()
+            DispatchQueue.main.async {
+                typing = true
+                DispatchQueue.main.async {
+                    guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+                    editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+                }
+            }
         }
     }
 

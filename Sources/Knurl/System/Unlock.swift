@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import OpenDirectory
 import Security
 
 /// The login session, as far as Knurl needs to know about it.
@@ -106,6 +107,51 @@ enum LoginPassword {
             }
             return String(data: data, encoding: .utf8)
         }
+    }
+}
+
+/// Checking the password as it is typed into Settings. A slip there used to show only at the lock screen,
+/// as a wrong password typed twice: seen on 23 December 2026, two tries, four refusals.
+extension LoginPassword {
+    /// What this Mac says about a password.
+    enum Verdict { case right, wrong, unchecked }
+    /// What became of a password typed into Settings.
+    enum Kept { case kept, wrong, refused }
+
+    /// The user's record in this Mac's own directory, which is where the lock screen looks too. Only the local
+    /// directory is opened, so nothing is ever asked over the network.
+    private static func record(of user: String) -> ODRecord? {
+        guard let node = try? ODNode(session: ODSession.default(), type: ODNodeType(kODNodeTypeLocalNodes)) else { return nil }
+        return try? node.record(withRecordType: kODRecordTypeUsers, name: user, attributes: nil)
+    }
+
+    /// Whether there is a record to check a password against. An account that lives only on a server has none.
+    static func canCheck(for user: String = NSUserName()) -> Bool {
+        record(of: user) != nil
+    }
+
+    /// Asks this Mac whether `password` is the user's. It takes a moment, and longer for a wrong one, so not on
+    /// the main thread. Whatever the Mac's reason for refusing a password, the lock screen would refuse it too,
+    /// so every refusal counts as wrong. A wrong one is a failed attempt in the Mac's own count, once.
+    static func check(_ password: String, for user: String = NSUserName()) -> Verdict {
+        guard let record = record(of: user) else {
+            Log.add(.action, "unlock: this Mac has no record to check the password against")
+            return .unchecked
+        }
+        do {
+            try record.verifyPassword(password)
+            Log.add(.action, "unlock: this Mac accepted the password typed into Settings")
+            return .right
+        } catch {
+            Log.add(.action, "unlock: this Mac did not accept the password typed into Settings (\((error as NSError).code)); it is not saved")
+            return .wrong
+        }
+    }
+
+    /// Saves a password unless this Mac called it wrong. One that could not be checked is saved as typed.
+    static func keep(_ password: String, judged verdict: Verdict, savedBy save: (String) -> Bool) -> Kept {
+        guard verdict != .wrong else { return .wrong }
+        return save(password) ? .kept : .refused
     }
 }
 
