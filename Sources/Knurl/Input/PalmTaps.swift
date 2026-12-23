@@ -3,7 +3,8 @@ import Combine
 import KnurlCore
 
 /// Taps on the case beside the trackpad: two in a row, or three. Listens to the motion sensor only while the
-/// feature is on, and hands each tap that survives the checks below to the router.
+/// feature is on and the display is lit, or for a while after it has gone dark at the lock screen, and hands
+/// each tap that survives the checks below to the router.
 ///
 /// Nothing the sensor says is kept: samples go through the detector and are gone.
 final class PalmTaps {
@@ -16,7 +17,22 @@ final class PalmTaps {
     // Main thread.
     private var settings = KnurlSettings()
     private var observers: [NSObjectProtocol] = []
-    private var screenAsleep = false
+    /// What has been said of the display: that it went to sleep and when, that it is lit, that the Mac itself
+    /// is going to sleep.
+    private var display = DarkDisplay()
+    /// macOS has said that the Mac is locked, and not yet that it is unlocked. Its word is kept, because what it
+    /// answers when asked has not been seen to be there yet in the moment it speaks.
+    private var saidLocked = false
+    /// Ends the listening once a dark display has been listened past for long enough.
+    private var darkLimit: DispatchSourceTimer?
+    /// How long the display has been asleep, in seconds, and nil while it is lit: `DarkDisplay` has the rules.
+    /// On `Session.clock`, which runs on while the Mac sleeps: a Mac that stirs in the dark hours later, should
+    /// it not have said that it was going to sleep, is not one somebody has just locked.
+    private var dark: Double? {
+        // Asked as well as told: a copy opened behind a dark display was not told that it went dark.
+        if Session.displayIsAsleep { display.foundAsleep() }
+        return display.dark(at: Session.clock)
+    }
     /// When the latest knock that counts began, on the Mac's own clock.
     private var lastKnock = -Double.infinity
     /// Set while the tour is letting somebody try their taps: they are heard and shown, and run nothing.
@@ -35,13 +51,28 @@ final class PalmTaps {
 
     private init() {
         // A Mac whose screen is off is not being tapped, and the sensor costs a little power while it reports.
-        let center = NSWorkspace.shared.notificationCenter
-        for (name, asleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+        // The lock screen is the one exception, for a while: `KnurlSettings.listensForPalmTaps(dark:locked:)`.
+        func watch(_ name: Notification.Name, in center: NotificationCenter = NSWorkspace.shared.notificationCenter,
+                   _ change: @escaping (PalmTaps) -> Void) {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.screenAsleep = asleep
-                self?.sync()
+                guard let self else { return }
+                change(self)
+                sync()
             })
         }
+        watch(NSWorkspace.screensDidSleepNotification) { taps in
+            taps.display.slept(at: Session.clock)
+            // A Mac set to lock with its display does so a quarter of a second after the display has begun to
+            // sleep, and then says so. One more look a second on does not hang on that word arriving.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak taps] in
+                if let taps, !MotionSensor.shared.isRunning { taps.sync() }
+            }
+        }
+        watch(NSWorkspace.screensDidWakeNotification) { $0.display.woke() }
+        watch(NSWorkspace.willSleepNotification) { $0.display.macGoingToSleep() }
+        let distributed = DistributedNotificationCenter.default()
+        watch(.init("com.apple.screenIsLocked"), in: distributed) { $0.saidLocked = true }
+        watch(.init("com.apple.screenIsUnlocked"), in: distributed) { $0.saidLocked = false }
     }
 
     func apply(_ settings: KnurlSettings) {
@@ -57,18 +88,40 @@ final class PalmTaps {
 
     private func sync() {
         let sensor = MotionSensor.shared
-        guard !screenAsleep, settings.listensForPalmTaps else {
+        let dark = self.dark
+        darkLimit?.cancel()
+        darkLimit = nil
+        // Whether the Mac is locked only matters, and is only asked, once the display is dark.
+        guard settings.listensForPalmTaps(dark: dark, locked: dark != nil && (saidLocked || Session.isLocked)) else {
             if sensor.isRunning {
                 sensor.stop()
                 sensor.listen(nil)
                 UserDefaults.standard.set(false, forKey: Self.leftOnKey)
-                Log.add(.motion, "motion sensor off" + (screenAsleep ? ": the display went to sleep" : ""))
+                Log.add(.motion, "motion sensor off" + {
+                    switch dark {
+                    case nil: ""
+                    case .infinity?: ": the Mac is going to sleep, or this copy was opened behind a dark display"
+                    case let dark? where dark >= KnurlSettings.darkListening: String(format: ": the display has been dark for %.0f s", dark)
+                    case _?: ": the display went to sleep"
+                    }
+                }())
             } else if UserDefaults.standard.bool(forKey: Self.leftOnKey) {
                 // The last run was killed with the sensor on. Nothing else switches it off.
                 MotionSensor.switchOff()
                 UserDefaults.standard.set(false, forKey: Self.leftOnKey)
             }
             return
+        }
+        if let dark {
+            // A strict timer: one of the ordinary kind is allowed to be a tenth of its wait late. It waits on the
+            // Mac's own clock, which stands still in a sleep, so after one it is late. The tap's limit is not.
+            let left = KnurlSettings.darkListening - dark
+            let limit = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+            limit.schedule(deadline: .now() + left, leeway: .milliseconds(50))
+            limit.setEventHandler { [weak self] in self?.sync() }
+            limit.resume()
+            darkLimit = limit
+            Log.add(.motion, String(format: "motion sensor on for %.0f s more of a dark display: the Mac is locked and three taps unlock it", left))
         }
         let config = KnockConfig.fitted(sensitivity: settings.palmSensitivity)
         var taps = PalmTapConfig()
@@ -155,19 +208,21 @@ final class PalmTaps {
             return
         }
         let locked = Session.isLocked
-        let effect = settings.effect(of: tap.count, locked: locked, rehearsing: isRehearsing)
-        Log.add(.motion, name + (effect == .nothing ? ", shown in the tour and not acted on" : ""))
+        // Asked of the clock again, and not of whether the sensor is still on: the tap has its own limit.
+        let dark = self.dark
+        let effect = settings.effect(of: tap.count, locked: locked, rehearsing: isRehearsing, dark: dark)
+        Log.add(.motion, name + (effect != .nothing ? "" : dark != nil ? ", not acted on while the display is dark" : ", shown in the tour and not acted on"))
         let led = switch effect {
-        case .unlock: "locked, unlocking"
+        case .unlock: dark != nil ? "locked and dark, unlocking" : "locked, unlocking"
         case .act: locked ? "locked, acted on" : "acted on"
-        case .nothing: "only shown in the tour"
+        case .nothing: dark != nil ? "not acted on while the display is dark" : "only shown in the tour"
         }
         Self.journal("\(name) \(sizes)  \(Self.numbers(tap.knocks)), \(led)")
         PalmTapFeed.shared.settle(strengths, .tap(tap.count), bar: bar)
         // A tap heard on an unlocked Mac is word that someone unlocked it, should macOS not have said so.
         if !locked { Unlocker.shared.seenUnlocked() }
         switch effect {
-        case .unlock: Unlocker.shared.unlock()
+        case .unlock: Unlocker.shared.unlock(dark: dark != nil)
         case .act: GestureRouter.shared.palmTapped(tap.count, over: span)
         case .nothing: break
         }

@@ -254,8 +254,24 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// Whether the motion sensor should be listening.
+    /// Whether taps on the case are wanted at all.
     public var listensForPalmTaps: Bool { enabled && palmTaps }
+
+    /// How long the motion sensor goes on listening once the display has gone dark at the lock screen, in seconds.
+    /// A Mac on battery that nothing keeps awake is set to fall asleep a minute after it was last touched, and
+    /// hears nothing from then on: this covers that minute. What it is there to stop is a Mac that something
+    /// else keeps awake, which would otherwise be listened to for hours with nobody near it.
+    public static let darkListening = 120.0
+
+    /// Whether the motion sensor should be listening, with the display as it is. A Mac whose display is off is
+    /// not being tapped, with one exception: the display goes dark a few seconds after the Mac is locked, and
+    /// the tap that unlocks it comes after that.
+    /// - Parameter dark: how long the display has been asleep, in seconds. nil while it is lit.
+    public func listensForPalmTaps(dark: Double?, locked: Bool) -> Bool {
+        guard listensForPalmTaps else { return false }
+        guard let dark else { return true }
+        return palmUnlock && locked && dark < Self.darkListening
+    }
     /// Whether a third knock means anything. If not, a double tap need not wait for one.
     public var listensForTripleTaps: Bool { triplePalm != .none || palmUnlock }
 
@@ -264,12 +280,16 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
         /// Runs what that many taps are set to.
         case act
         case unlock
-        /// It was only being tried.
+        /// It was only being tried, or the display was dark.
         case nothing
     }
 
     /// - Parameter rehearsing: the tour is having taps tried, in the window being worked in.
-    public func effect(of count: PalmCount, locked: Bool, rehearsing: Bool) -> PalmTapEffect {
+    /// - Parameter dark: how long the display has been asleep, in seconds. nil while it is lit.
+    public func effect(of count: PalmCount, locked: Bool, rehearsing: Bool, dark: Double? = nil) -> PalmTapEffect {
+        // A dark display is listened past for the tap that unlocks and for nothing else, and only for so long.
+        // The limit holds for the tap as it does for the sensor, which a late timer may leave on a little longer.
+        if let dark { return count == .triple && listensForPalmTaps(dark: dark, locked: locked) ? .unlock : .nothing }
         if count == .triple, palmUnlock, locked { return .unlock }
         // The tour cannot be seen at the lock screen, so nothing is being tried there.
         return rehearsing && !locked ? .nothing : .act
@@ -302,6 +322,47 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
             config.activeCorners = Set(PadCorner.allCases.filter { self[$0] != .none })
         }
         return config
+    }
+}
+
+/// What Knurl has been told about the display, and from it how long the display has been dark. Every time is
+/// in seconds on a clock that runs on while the Mac sleeps, so that hours asleep are hours of a dark display.
+public struct DarkDisplay: Equatable, Sendable {
+    private enum Told: Equatable, Sendable {
+        case nothing, lit
+        /// Minus infinity for a display that has been dark for good, or for nobody knows how long.
+        case dark(since: Double)
+    }
+
+    private var told = Told.nothing
+
+    public init() {}
+
+    /// The display has gone to sleep. Said twice, the first time counts.
+    public mutating func slept(at time: Double) {
+        if case .dark = told { return }
+        told = .dark(since: time)
+    }
+
+    /// The display is lit.
+    public mutating func woke() { told = .lit }
+
+    /// The Mac itself is going to sleep. Its motion sensor then reports nothing, and a Mac that stirs in its
+    /// sleep does not light its display: it is dark for good, until the display says that it is lit.
+    public mutating func macGoingToSleep() { told = .dark(since: -.infinity) }
+
+    /// The display was asked, and says that it is asleep. Believed only by a copy of Knurl that has been told
+    /// nothing yet: one opened behind a dark display was not there when it went dark, so for it the display has
+    /// been dark for nobody knows how long. Once Knurl has been told, what it was told counts: the word that a
+    /// display went to sleep comes at once, and has the moment with it.
+    public mutating func foundAsleep() {
+        if told == .nothing { told = .dark(since: -.infinity) }
+    }
+
+    /// How long the display has been dark, in seconds, and nil while it is lit.
+    public func dark(at time: Double) -> Double? {
+        if case let .dark(since) = told { return time - since }
+        return nil
     }
 }
 

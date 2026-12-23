@@ -43,6 +43,15 @@ enum Session {
     static func wake() {
         IOPMAssertionDeclareUserActivity("Knurl unlock" as CFString, kIOPMUserActiveLocal, &activity)
     }
+
+    /// Whether the display is dark. One that is swallows the keys sent to it.
+    static var displayIsAsleep: Bool { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
+
+    /// Seconds on a clock that runs on while the Mac sleeps. The one `ProcessInfo.systemUptime` reads stands still.
+    static var clock: Double { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
+
+    /// How long the Mac has been asleep in all since it was started, in seconds: how far the two clocks are apart.
+    static var timeAsleep: Double { clock - Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e9 }
 }
 
 /// The login password, kept in the user's keychain so that a triple tap can type it at the lock screen.
@@ -198,10 +207,13 @@ final class Unlocker: ObservableObject {
 
     private static let failedKey = "unlockLastFailed", spentKey = "unlockSpent"
     /// How long the lock screen gets to let the user in before a try counts as failed, in seconds. Too short, and
-    /// a slow Mac is sent the password a second time while it is still checking the first.
+    /// a slow Mac is sent the password a second time while it is still checking the first. A dark display gets as
+    /// long to light up.
     private static let patience = 3.0
     /// Between the password and its Return, in seconds: long enough for macOS to say what is in front now.
     private static let pause = 0.15
+    /// How long the lock screen takes to come up, in seconds, once the Mac is locked or its display lights up.
+    private static let comingUp = 1.5
 
     private let defaults: UserDefaults
     /// The last try left the Mac locked. Settings says so, since nobody saw it happen.
@@ -211,6 +223,11 @@ final class Unlocker: ObservableObject {
         didSet { defaults.set(isSpent, forKey: Self.spentKey) }
     }
     private var busy = false
+    /// How long the Mac had been asleep in all when the try in hand began.
+    private var asleepBefore = 0.0
+    /// The Mac has slept since the try in hand began. Such a try is over: every wait in it runs on a clock that
+    /// stands still in a sleep, and whoever wakes the Mac hours later is not who tapped.
+    private var hasSlept: Bool { Session.timeAsleep - asleepBefore > 0.5 }
     private var lockedAt = -Double.infinity
     private var observers: [NSObjectProtocol] = []
 
@@ -255,7 +272,9 @@ final class Unlocker: ObservableObject {
         Log.add(.action, "unlock: the Mac is still locked" + (typed ? "; nothing more is typed until it has been unlocked" : ""))
     }
 
-    func unlock() {
+    /// - Parameter dark: the display has been said to be asleep. It is asked as well. A dark display is woken,
+    ///   and nothing is typed until it is lit.
+    func unlock(dark: Bool = false) {
         guard !busy, Session.isLocked else {
             Log.add(.action, busy ? "unlock: still at the last try" : "unlock: the Mac is not locked")
             return
@@ -277,12 +296,42 @@ final class Unlocker: ObservableObject {
             return note(failed: true)
         }
         busy = true
+        asleepBefore = Session.timeAsleep
+        let dark = dark || Session.displayIsAsleep
         Session.wake()
-        // The lock screen takes a moment to come up, and a display that was dark swallows the first keys.
-        let wait = max(0.6, 1.5 - (now - lockedAt))
-        Log.add(.action, String(format: "unlock: this copy may type and has the password; typing in %.1f s", wait))
+        guard dark else {
+            // The lock screen takes a moment to come up.
+            let wait = max(0.6, Self.comingUp - (now - lockedAt))
+            Log.add(.action, String(format: "unlock: this copy may type and has the password; typing in %.1f s", wait))
+            return start(password, in: wait)
+        }
+        Log.add(.action, "unlock: this copy may type and has the password; waking the display first")
+        onceLit(since: now) { [self] in start(password, in: Self.comingUp) }
+    }
+
+    private func start(_ password: String, in wait: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
             attempt(password, by: Route.allCases, typedAny: false)
+        }
+    }
+
+    /// A display that was dark swallows the first keys, so none are sent before it is lit. If it stays dark,
+    /// nothing is typed. Such a try spends nothing and is not held against the password: nobody may have been there.
+    /// - Parameter asked: when the display was asked to wake.
+    private func onceLit(since asked: Double, then go: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in
+            if hasSlept {
+                Log.add(.action, "unlock: the Mac has slept since the taps, so nothing is typed")
+                busy = false
+            } else if !Session.displayIsAsleep {
+                Log.add(.action, String(format: "unlock: the display lit up after %.1f s; typing in %.1f s", now - asked, Self.comingUp))
+                go()
+            } else if now - asked < Self.patience {
+                onceLit(since: asked, then: go)
+            } else {
+                Log.add(.action, "unlock: the display stayed dark, so nothing was typed")
+                busy = false
+            }
         }
     }
 
@@ -290,6 +339,12 @@ final class Unlocker: ObservableObject {
         guard Session.isLocked else {
             Log.add(.action, "unlock: unlocked some other way in the meantime")
             busy = false
+            return
+        }
+        // A dark display swallows keys, and what is left of a password is a wrong one.
+        guard !hasSlept, !Session.displayIsAsleep else {
+            Log.add(.action, "unlock: the " + (hasSlept ? "Mac has slept since the taps" : "display is dark again") + ", so nothing more is typed")
+            if typedAny { leftLocked(typed: true) } else { busy = false }
             return
         }
         guard let route = routes.first else { return leftLocked(typed: typedAny) }
@@ -306,7 +361,7 @@ final class Unlocker: ObservableObject {
         // front. A password that went astray after all is then at least not handed in.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.pause) { [self] in
             var returned = 0
-            guard Self.press(36 /* Return */, by: route, sent: &returned) else { return cutShort() }
+            guard !hasSlept, Self.press(36 /* Return */, by: route, sent: &returned) else { return cutShort() }
             Log.add(.action, "unlock: typed by way of the \(route.rawValue)")
             settle(after: route, password, then: Array(routes.dropFirst()), by: now + Self.patience)
         }

@@ -360,6 +360,12 @@ enum SelfTest {
             check("and no longer once the Mac has been seen unlocked", !Unlocker(defaults: own).isSpent)
             Unlocker(defaults: own).leftLocked(typed: false)
             check("a try that typed nothing spends nothing", !Unlocker(defaults: own).isSpent)
+            // A try is not carried over a sleep of the Mac. What tells of one is two clocks, of which one stands
+            // still in a sleep: over a moment spent awake they must not drift apart.
+            let asleep = Session.timeAsleep
+            Thread.sleep(forTimeInterval: 0.05)
+            check("no sleep of the Mac is counted over a moment spent awake", asleep > -0.01 && abs(Session.timeAsleep - asleep) < 0.01,
+                  String(format: "%.3f s", Session.timeAsleep - asleep))
             check("only media actions may run at the lock screen",
                   CornerAction.Kind.allCases.filter(\.worksWhileLocked) == [.mute, .playPause, .nextTrack, .previousTrack])
             // The keychain round trip, with a made-up word under a name of its own. The real item is not touched.

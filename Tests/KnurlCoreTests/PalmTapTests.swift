@@ -526,6 +526,239 @@ private struct Bench {
     }
 }
 
+/// The display goes dark about five seconds after the Mac is locked, before anyone has tapped to unlock it.
+@Suite struct ListeningOnceTheDisplayIsDark {
+    private func settings(unlock: Bool = true) -> KnurlSettings {
+        var settings = KnurlSettings()
+        (settings.palmTaps, settings.doublePalm, settings.triplePalm) = (true, .mute, .playPause)
+        settings.palmUnlock = unlock
+        return settings
+    }
+
+    @Test func aLitDisplayIsListenedToLockedOrNot() {
+        #expect(settings(unlock: false).listensForPalmTaps(dark: nil, locked: false))
+        #expect(settings(unlock: false).listensForPalmTaps(dark: nil, locked: true))
+        #expect(settings().listensForPalmTaps(dark: nil, locked: true))
+    }
+
+    @Test func aDarkDisplayIsNotListenedTo() {
+        // A Mac whose display is off is not being tapped, and the sensor costs power while it reports.
+        #expect(settings(unlock: false).listensForPalmTaps(dark: 0, locked: false) == false)
+        // Locked, with nothing a tap could unlock: mute and play can wait for a lit display.
+        #expect(settings(unlock: false).listensForPalmTaps(dark: 0, locked: true) == false)
+        // Unlocking on, and nothing to unlock.
+        #expect(settings().listensForPalmTaps(dark: 0, locked: false) == false)
+    }
+
+    @Test func atTheLockScreenTheTapThatUnlocksIsStillListenedFor() {
+        #expect(settings().listensForPalmTaps(dark: 0, locked: true))
+        #expect(settings().listensForPalmTaps(dark: 60, locked: true))
+    }
+
+    @Test func butOnlyForTwoMinutes() {
+        // Long enough to cover the minute a Mac on battery is set to stay awake by itself; short enough that
+        // a Mac left alone and kept awake by something else is not listened to for hours.
+        #expect(KnurlSettings.darkListening == 120)
+        #expect(settings().listensForPalmTaps(dark: 119.9, locked: true))
+        #expect(settings().listensForPalmTaps(dark: 120, locked: true) == false)
+        #expect(settings().listensForPalmTaps(dark: 3600, locked: true) == false)
+    }
+
+    @Test func switchedOffNothingListensInTheDarkEither() {
+        var off = settings()
+        off.enabled = false
+        #expect(off.listensForPalmTaps(dark: nil, locked: false) == false)
+        #expect(off.listensForPalmTaps(dark: 0, locked: true) == false)
+        // Unlocking goes off with the taps it hangs on.
+        var noTaps = settings()
+        noTaps.palmTaps = false
+        #expect(noTaps.listensForPalmTaps(dark: 0, locked: true) == false)
+    }
+
+    @Test func inTheDarkOnlyTheTapThatUnlocksDoesAnything() {
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: false, dark: 30) == .unlock)
+        // Everything else stays as it was before the sensor listened past a dark display: not done.
+        #expect(settings().effect(of: .double, locked: true, rehearsing: false, dark: 30) == .nothing)
+        #expect(settings(unlock: false).effect(of: .triple, locked: true, rehearsing: false, dark: 30) == .nothing)
+        #expect(settings().effect(of: .triple, locked: false, rehearsing: false, dark: 30) == .nothing)
+        // A lit display changes none of what a tap does.
+        #expect(settings().effect(of: .double, locked: true, rehearsing: false, dark: nil) == .act)
+        #expect(settings().effect(of: .double, locked: true, rehearsing: false) == .act)
+    }
+
+    // The sensor is switched off by a timer, and a timer can be late. The limit holds for the tap itself.
+    @Test func pastTheTwoMinutesNotEvenThreeTapsUnlock() {
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: false, dark: 119.9) == .unlock)
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: false, dark: 120) == .nothing)
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: false, dark: 125) == .nothing)
+    }
+
+    // A Mac on its way to sleep counts as dark for good.
+    @Test func aMacGoingToSleepIsNotListenedToAndItsTapsDoNothing() {
+        #expect(settings().listensForPalmTaps(dark: .infinity, locked: true) == false)
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: false, dark: .infinity) == .nothing)
+    }
+
+    // With the taps off, or Knurl off, a lit display is not listened to either.
+    @Test func withTapsOffALitDisplayIsNotListenedToEither() {
+        var noTaps = settings()
+        noTaps.palmTaps = false
+        #expect(noTaps.listensForPalmTaps(dark: nil, locked: false) == false)
+        #expect(noTaps.listensForPalmTaps(dark: nil, locked: true) == false)
+        var off = settings()
+        off.enabled = false
+        #expect(off.listensForPalmTaps(dark: nil, locked: true) == false)
+    }
+
+    // Unlocking on changes nothing about a lit display: it is listened to while the Mac is unlocked too.
+    @Test func withUnlockingOnALitDisplayIsListenedToOnAnUnlockedMacToo() {
+        #expect(settings().listensForPalmTaps(dark: nil, locked: false))
+    }
+
+    // A display is dark from its first moment, not from some seconds in.
+    @Test func fromItsFirstMomentInTheDarkOnlyTheTapThatUnlocksDoesAnything() {
+        #expect(settings().effect(of: .double, locked: true, rehearsing: false, dark: 0) == .nothing)
+        #expect(settings().effect(of: .double, locked: true, rehearsing: false, dark: 1) == .nothing)
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: false, dark: 0) == .unlock)
+    }
+
+    // The tour cannot be seen in the dark any more than at a lit lock screen. Left open, it changes nothing there.
+    @Test func aTourLeftOpenChangesNothingInTheDark() {
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: true, dark: 30) == .unlock)
+        #expect(settings().effect(of: .triple, locked: true, rehearsing: true, dark: 125) == .nothing)
+        #expect(settings().effect(of: .double, locked: true, rehearsing: true, dark: 30) == .nothing)
+        #expect(settings().effect(of: .triple, locked: false, rehearsing: true, dark: 30) == .nothing)
+    }
+
+    @Test func switchedOffATapInTheDarkDoesNothing() {
+        var off = settings()
+        off.enabled = false
+        #expect(off.effect(of: .triple, locked: true, rehearsing: false, dark: 30) == .nothing)
+        var noTaps = settings()
+        noTaps.palmTaps = false
+        #expect(noTaps.effect(of: .triple, locked: true, rehearsing: false, dark: 30) == .nothing)
+    }
+}
+
+/// What Knurl is told about the display, and what that makes of how long it has been dark. The times are on a
+/// clock that runs on while the Mac sleeps.
+@Suite struct HowLongTheDisplayHasBeenDark {
+    private var settings: KnurlSettings {
+        var settings = KnurlSettings()
+        (settings.palmTaps, settings.palmUnlock) = (true, true)
+        return settings
+    }
+
+    /// At the lock screen, with unlocking on: whether a display that has been dark for this long is listened to.
+    private func listenedTo(_ dark: Double?) -> Bool { settings.listensForPalmTaps(dark: dark, locked: true) }
+
+    /// And whether three taps unlock there.
+    private func unlocks(_ dark: Double?) -> Bool {
+        settings.effect(of: .triple, locked: true, rehearsing: false, dark: dark) == .unlock
+    }
+
+    @Test func aLitDisplayHasNotBeenDark() {
+        var display = DarkDisplay()
+        #expect(display.dark(at: 100) == nil)
+        display.woke()
+        #expect(display.dark(at: 100) == nil)
+    }
+
+    @Test func itHasBeenDarkSinceItWentToSleep() {
+        var display = DarkDisplay()
+        display.slept(at: 10)
+        #expect(display.dark(at: 10) == 0)
+        #expect(display.dark(at: 40) == 30)
+    }
+
+    @Test func toldTwiceTheFirstTimeCounts() {
+        var display = DarkDisplay()
+        display.slept(at: 10)
+        display.slept(at: 100)
+        #expect(display.dark(at: 130) == 120)
+    }
+
+    @Test func litAgainItIsNotDark() {
+        var display = DarkDisplay()
+        display.slept(at: 10)
+        display.woke()
+        #expect(display.dark(at: 40) == nil)
+        display.slept(at: 50)
+        #expect(display.dark(at: 60) == 10)
+    }
+
+    // Hours asleep are hours of a dark display, should the Mac stir in the dark without having said that it slept.
+    @Test func theTimeAMacSleepsCounts() {
+        var display = DarkDisplay()
+        display.slept(at: 10)
+        let hoursOn = display.dark(at: 10 + 7200)
+        #expect(hoursOn == 7200)
+        #expect(listenedTo(hoursOn) == false)
+        #expect(unlocks(hoursOn) == false)
+    }
+
+    // A sleeping Mac's sensor reports nothing, and a Mac that stirs in its sleep does not light its display.
+    @Test func aMacGoingToSleepIsDarkForGoodUntilItsDisplayIsLit() {
+        var display = DarkDisplay()
+        display.slept(at: 10)
+        #expect(listenedTo(display.dark(at: 11)))
+        display.macGoingToSleep()
+        let asleep = display.dark(at: 11)
+        #expect(asleep == .infinity)
+        #expect(listenedTo(asleep) == false)
+        #expect(unlocks(asleep) == false)
+        display.woke()
+        #expect(display.dark(at: 90) == nil)
+        display.slept(at: 100)
+        #expect(display.dark(at: 130) == 30)
+    }
+
+    // The lid shut on a lit display: the Mac says that it is going to sleep, whatever its display has said so far.
+    @Test func aMacGoingToSleepIsNotListenedToWhateverItsDisplaySays() {
+        var lit = DarkDisplay()
+        lit.woke()
+        lit.macGoingToSleep()
+        #expect(lit.dark(at: 5) == .infinity)
+        lit.slept(at: 6)
+        #expect(lit.dark(at: 7) == .infinity)
+        // And a copy that has been told nothing of its display yet.
+        var untold = DarkDisplay()
+        untold.macGoingToSleep()
+        #expect(untold.dark(at: 5) == .infinity)
+    }
+
+    // A copy of Knurl opened behind a dark display was not there when it went dark. It counts no two minutes
+    // from its own start, which would listen to a display that had been dark for longer.
+    @Test func openedBehindADarkDisplayNothingIsListenedForUntilItHasBeenLit() {
+        var display = DarkDisplay()
+        display.foundAsleep()
+        let found = display.dark(at: 60)
+        #expect(found == .infinity)
+        #expect(listenedTo(found) == false)
+        #expect(unlocks(found) == false)
+        // Told of the same dark display once more, it still cannot say since when.
+        display.slept(at: 3600)
+        #expect(display.dark(at: 3630) == .infinity)
+        display.woke()
+        #expect(display.dark(at: 3640) == nil)
+        display.slept(at: 3700)
+        #expect(display.dark(at: 3730) == 30)
+        #expect(listenedTo(display.dark(at: 3730)))
+    }
+
+    // What the display answers when asked is believed only until Knurl has been told something: the word that
+    // it went to sleep follows at once, and has the moment with it.
+    @Test func onceKnurlHasBeenToldTheDisplayIsNotFoundAsleep() {
+        var display = DarkDisplay()
+        display.woke()
+        display.foundAsleep()
+        #expect(display.dark(at: 20) == nil)
+        display.slept(at: 30)
+        display.foundAsleep()
+        #expect(display.dark(at: 40) == 10)
+    }
+}
+
 @Suite struct FittingToSomeonesTaps {
     /// Knocks of one size, in g.
     private func taps(_ g: Double, _ count: Int = 6) -> [Double] { Array(repeating: g, count: count) }

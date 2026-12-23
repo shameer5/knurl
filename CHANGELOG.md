@@ -14,10 +14,12 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 
 - **Knurl uses the network now, for that one question.** 0.1.0 had no network code at all. The question holds nothing about you, your Mac or the version you run. [Permissions and privacy](README.md#permissions-and-privacy) says what is sent and what is kept.
 - **A copy of 0.1.0 cannot hear about this.** It has no update check, so the first version with one has to be fetched by hand.
+- **Knurl listens for the tap that unlocks after the lock screen has gone dark.** The display goes dark about five seconds after the Mac is locked, and the motion sensor went off with it, so a key had to be touched before tapping. With unlocking on, Knurl now listens for two minutes after the display goes dark at the lock screen, for the tap that unlocks and for nothing else. It wakes the display and types once the display is lit. A Mac that says it is going to sleep is not listened to from that moment. It has unlocked one Mac from a dark lock screen, three times, on 24 December 2026.
 
 ### Fixed
 
 - **Building with a certificate of your own.** The build script looked for the certificate among trusted identities only, and one you made yourself is not trusted, so every build was quietly signed ad-hoc. And when the keychain's question went unanswered, the ad-hoc signature that was meant to take over failed its own check. Both work now.
+- **A try to unlock does not outlive a sleep of the Mac.** Its waits ran on a clock that stands still while the Mac sleeps, so a try that a sleep cut off could have typed the password when the Mac woke, for whoever woke it. A try now ends once the Mac has slept for more than half a second. Found by reading the code, not seen to happen.
 - **Taps on one spot refused as "landed in different places".** The way a knock turned the case was read from an average that the case's own swing back could flip. It is now read from the first swing. On recorded taps, 23 of 23 are accepted where 14 were.
 - **Motion samples lost between the two sensors.** About 1.6 % of samples were thrown away while pairing the accelerometer with the gyroscope, sometimes the start of a tap. None are lost now.
 - **Knocks on the desk taken for taps.** A knock that is hard for how little it snaps the case round came up through the desk, and is ignored.
