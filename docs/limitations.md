@@ -26,7 +26,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 
 ## Never run for real
 
-- **Unlocking with a tap at a real lock screen.** Whether macOS takes the password from either of the two ways Knurl sends it. The motion sensor was seen to report there while the display is lit. [Unlocking with a tap](unlock.md#not-proven-yet) says what is checked instead.
+- **Unlocking with a tap, beyond one Mac.** It unlocked a MacBook Air (13-inch, M4) on macOS 26.5, by the keys sent straight to the lock screen. The keyboard's way has never let anyone in, and no other Mac or version of macOS has been tried. [Unlocking with a tap](unlock.md#seen-at-a-real-lock-screen) says what was seen, and what is checked instead.
 - **Brightness on an external monitor of any kind.** Only the built-in display was connected during development. The code follows the DDC/CI standard and sends the same bytes as the open-source MonitorControl.
 - **macOS 14 and 15.** There a blur and the bordered buttons stand in for Liquid Glass. That path compiles, and the pictures in the README are drawn with it, but the app has not been run on those systems.
 - **Intel Macs, other MacBook models, external trackpads.** The universal build's x86_64 half has never been started.

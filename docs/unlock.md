@@ -34,11 +34,15 @@ Knurl keeps the password in your login keychain, in an item that only this copy 
 - If your macOS does not take keys sent straight to the lock screen, unlocking takes about four seconds, because the keyboard's way is only ever second.
 - A rebuilt copy of Knurl cannot read what an earlier build saved, unless both were signed with your own certificate. Settings says so, and the password has to be typed in again. [Development](development.md#keeping-permissions-across-rebuilds) says how to sign with one.
 
-## Not proven yet
+## Seen at a real lock screen
 
-Whether macOS takes the password from either of the two ways Knurl sends it has not been seen at a real lock screen. No automated check can find out without locking the Mac.
+On one Mac, a MacBook Air (13-inch, M4) on macOS 26.5, on 23 December 2026: a triple tap at the lock screen unlocked it. The password went straight to the lock screen's own process, and macOS let the user in a third of a second after the Return. The keyboard's way was not needed, and has not been seen to let anyone in.
 
-Seen at a real lock screen: with the Mac locked, Knurl read it as locked, and the motion sensor still reported and taps were heard while the display was lit. The display goes dark about five seconds after locking if nothing touches the Mac, and Knurl switches the sensor off with it: wake the display first, with any key, and then tap.
+Also seen there, with a wrong password saved: both ways typed it, macOS refused it both times, and Knurl typed nothing more until the Mac had been unlocked by hand. Knurl does not check the password when you type it into Settings, so a slip there shows only at the lock screen. Switch the feature off and on to type it again.
+
+With the Mac locked, Knurl read it as locked, and the motion sensor still reported and taps were heard while the display was lit. The display goes dark about five seconds after locking if nothing touches the Mac, and Knurl switches the sensor off with it: wake the display first, with any key, and then tap.
+
+No automated check can repeat any of this without locking the Mac. Other Macs and other versions of macOS have not been tried.
 
 A copy of Knurl that was rebuilt is a different app to macOS until it is signed with the same certificate. Accessibility then stays switched on in System Settings while macOS refuses the new copy, and the saved password is not readable by it. Grant access again from Knurl's own Settings, General, and enter the password again. The developer build's tap journal says which of the two stopped an unlock.
 
