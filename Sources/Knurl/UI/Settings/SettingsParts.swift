@@ -118,7 +118,10 @@ extension SettingsRootView {
         @State private var shown: Bool
         @State private var refusal: Refusal?
         @State private var checking = false
-        @FocusState private var typing: Bool
+        /// Which of the two fields has the keyboard: the one for letters (true) or the one for dots (false). They
+        /// take turns, and each has its own name here, so that asking for the keyboard always moves it. With one
+        /// name for both, the dots did not get it back when the letters were hidden.
+        @FocusState private var typing: Bool?
 
         /// `typed`, `shown` and `refusal` are what the sheet opens with, and only its pictures set them.
         init(done: @escaping (Bool) -> Void, save: @escaping (String) -> Bool = { LoginPassword.save($0) },
@@ -147,29 +150,30 @@ extension SettingsRootView {
                      + "this Mac, and switching this off removes it.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
+                // The field and the option that belongs to it sit closer together than the sheet's other parts.
+                VStack(alignment: .leading, spacing: 8) {
                     Group {
                         if shown {
                             TextField("Login password", text: $password).autocorrectionDisabled()
+                                .focused($typing, equals: true)
                         } else {
-                            SecureField("Login password", text: $password)
+                            SecureField("Login password", text: $password).focused($typing, equals: false)
                         }
                     }
                     .textFieldStyle(.roundedBorder)
-                    .focused($typing)
                     .onSubmit(turnOn)
-                    .disabled(checking)
-                    Button(action: reveal) {
-                        // Both eyes in one width, so the field does not move when they change places.
-                        Image(systemName: shown ? "eye.slash" : "eye").frame(width: 22)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(shown ? "Hide the password" : "Show the password")
-                    .accessibilityLabel(shown ? "Hide the password" : "Show the password")
+                    // The system's own control for an option in a sheet, said in words. Nothing in Knurl is
+                    // pressed by a symbol alone, so no eye.
+                    Toggle("Show password", isOn: Binding(get: { shown }, set: reveal))
+                        .toggleStyle(.checkbox)
                 }
+                .disabled(checking)
                 if let refusal {
-                    Text(refusal == .wrong ? "This Mac did not accept that password." : "The keychain would not keep it.")
+                    // What happened, then what to type: "login password" alone is taken for other passwords too.
+                    Text(refusal == .wrong ? "Wrong password. Type the one you unlock this Mac with."
+                                           : "The keychain would not keep it.")
                         .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     if checking {
@@ -208,7 +212,7 @@ extension SettingsRootView {
                     case .wrong:
                         refusal = .wrong
                         // The field was off while the Mac was asked. It takes the keyboard back to be corrected.
-                        DispatchQueue.main.async { typing = true }
+                        DispatchQueue.main.async { typing = shown }
                     }
                 }
             }
@@ -216,11 +220,14 @@ extension SettingsRootView {
 
         /// Dots to letters, or back. Another kind of field takes the first one's place, and macOS hands it the
         /// keyboard with everything selected, so that the next key would wipe the password. The cursor goes to
-        /// the end instead.
-        private func reveal() {
-            shown.toggle()
+        /// the end instead. A field that did not have the keyboard is not given it: someone who reached the
+        /// checkbox with the Tab key stays on it.
+        private func reveal(_ wanted: Bool) {
+            let wasTyping = NSApp.keyWindow?.firstResponder is NSTextView
+            shown = wanted
+            guard wasTyping else { return }
             DispatchQueue.main.async {
-                typing = true
+                typing = wanted
                 DispatchQueue.main.async {
                     guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
                     editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
