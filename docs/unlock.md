@@ -19,7 +19,7 @@ Knurl keeps the password in your login keychain, in an item that only this copy 
 
 When you type the password into Settings, Knurl asks this Mac whether it is right, and keeps none that the Mac refuses. A slip shows there, not at the lock screen. Only this Mac's own list of users is asked, never a server, and a wrong password counts as one failed attempt, as it would at the lock screen. An account that this Mac has no record of cannot be checked, and its password is kept as typed.
 
-The field shows dots. Tick Show password under it to see the letters. If the Mac refuses the password, the sheet says "Wrong password. Type the one you unlock this Mac with." and stays open.
+The field shows dots. The small glyph beside it, a tiny field with three dots, shows the letters and hides them again; its dots are orange while the letters show. If the Mac refuses the password, the sheet says "Wrong password. Type the one you unlock this Mac with." and stays open.
 
 ## What keeps the password out of the wrong place
 

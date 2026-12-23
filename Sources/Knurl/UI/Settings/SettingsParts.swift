@@ -70,6 +70,28 @@ extension SettingsRootView {
         }
     }
 
+    /// A tiny password field with its three dots, drawn with the strokes of the glyphs beside a row. The dots are
+    /// orange while the letters are showing.
+    struct PasswordGlyph: View {
+        var isOn = false
+
+        var body: some View {
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .strokeBorder(Theme.Palette.textTertiary, lineWidth: 1.25)
+                .overlay {
+                    HStack(spacing: 2.5) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            Circle()
+                                .fill(isOn ? Theme.Palette.accent : Theme.Palette.textTertiary)
+                                .frame(width: 3, height: 3)
+                        }
+                    }
+                }
+                .frame(width: 22, height: 14)
+                .accessibilityHidden(true)
+        }
+    }
+
     /// The knocks of the latest try as bars, against a line that marks how hard a knock has to be.
     /// A bar that stays under the line was felt and was too soft to count.
     struct KnockBars: View {
@@ -122,6 +144,8 @@ extension SettingsRootView {
         /// take turns, and each has its own name here, so that asking for the keyboard always moves it. With one
         /// name for both, the dots did not get it back when the letters were hidden.
         @FocusState private var typing: Bool?
+        /// The field that is owed the keyboard, from the press that swaps the fields until it has it.
+        @State private var owed: Bool?
 
         /// `typed`, `shown` and `refusal` are what the sheet opens with, and only its pictures set them.
         init(done: @escaping (Bool) -> Void, save: @escaping (String) -> Bool = { LoginPassword.save($0) },
@@ -150,8 +174,9 @@ extension SettingsRootView {
                      + "this Mac, and switching this off removes it.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                // The field and the option that belongs to it sit closer together than the sheet's other parts.
-                VStack(alignment: .leading, spacing: 8) {
+                // 9, not 8: the field's border is drawn a point outside its frame, and this leaves the glyph the
+                // 8 points off it that Cancel and Turn On stand apart.
+                HStack(spacing: 9) {
                     Group {
                         if shown {
                             TextField("Login password", text: $password).autocorrectionDisabled()
@@ -162,10 +187,17 @@ extension SettingsRootView {
                     }
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(turnOn)
-                    // The system's own control for an option in a sheet, said in words. Nothing in Knurl is
-                    // pressed by a symbol alone, so no eye.
-                    Toggle("Show password", isOn: Binding(get: { shown }, set: reveal))
-                        .toggleStyle(.checkbox)
+                    // Knurl's own glyph and no words: a third button beside Cancel and Turn On was one too many.
+                    // It takes a press over the field's whole height, and says what it does to a pointer that
+                    // rests on it and to VoiceOver.
+                    Button { reveal(!shown) } label: {
+                        PasswordGlyph(isOn: shown).frame(width: 22, height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(shown ? "Hide password" : "Show password")
+                    .accessibilityLabel("Show password")
+                    .accessibilityValue(shown ? "On" : "Off")
+                    .accessibilityAddTraits(.isToggle)
                 }
                 .disabled(checking)
                 if let refusal {
@@ -193,6 +225,7 @@ extension SettingsRootView {
             .padding(20)
             .frame(width: 440)
             .onChange(of: password) { refusal = nil }
+            .onChange(of: typing) { was, now in handOver(from: was, to: now) }
         }
 
         /// Asks the Mac about the password first, and saves only one it did not call wrong: a slip here would
@@ -218,20 +251,26 @@ extension SettingsRootView {
             }
         }
 
-        /// Dots to letters, or back. Another kind of field takes the first one's place, and macOS hands it the
-        /// keyboard with everything selected, so that the next key would wipe the password. The cursor goes to
-        /// the end instead. A field that did not have the keyboard is not given it: someone who reached the
-        /// checkbox with the Tab key stays on it.
+        /// Dots to letters, or back. Another kind of field takes the first one's place. If the first one had the
+        /// keyboard, the new one is owed it. A field that did not have it is not given it: someone who reached the
+        /// glyph with the Tab key stays on it.
         private func reveal(_ wanted: Bool) {
-            let wasTyping = NSApp.keyWindow?.firstResponder is NSTextView
+            if NSApp.keyWindow?.firstResponder is NSTextView { owed = wanted }
             shown = wanted
-            guard wasTyping else { return }
-            DispatchQueue.main.async {
-                typing = wanted
-                DispatchQueue.main.async {
-                    guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
-                    editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
-                }
+        }
+
+        /// Hands the keyboard to the field that took another's place. The field that went lets go of the keyboard
+        /// in its own time, which `typing` shows by turning nil, and only then can the new field be given it: asked
+        /// for sooner, it was lost in 3 to 5 presses of 50. macOS hands a field the keyboard with everything
+        /// selected, so that the next key would wipe the password. The cursor goes to the end instead.
+        private func handOver(from was: Bool?, to now: Bool?) {
+            guard let next = owed else { return }
+            if now == nil, was == !next {
+                typing = next
+            } else {
+                owed = nil
+                guard now == next, let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+                editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
             }
         }
     }
