@@ -28,7 +28,7 @@ enum Log {
         let time = Date()
         // What a tap on the case led to also goes in the tap journal, and why an unlock stopped: at a lock
         // screen there is no console to read, and one try has to say which step refused.
-        if tapJournalLines.contains(where: text.hasPrefix) { journal(text, in: "palm-taps-journal.txt") }
+        if !isCheck, tapJournalLines.contains(where: text.hasPrefix) { journal(text, in: "palm-taps-journal.txt") }
         if Thread.isMainThread {
             store.append(time: time, category: category, message: text)
         } else {
@@ -36,6 +36,8 @@ enum Log {
         }
     }
 
+    /// A self-test goes through the unlock's steps too. Those are not anybody's try and stay out of the journal.
+    private static let isCheck = CommandLine.arguments.contains("--selftest")
     private static let tapJournalLines = ["unlock: ", "Double tap beside the trackpad → ", "Triple tap beside the trackpad → ",
                                           "motion sensor ", "the motion sensor ", "the keychain would not give "]
 
