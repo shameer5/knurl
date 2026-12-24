@@ -14,6 +14,8 @@ The interface is built from the system's own controls, so it follows the Mac it 
 
 The drawing has to show eight zones, four edges and four corners, at whatever sizes the settings give them, without looking like a diagram. So it adds no shapes to the pad: the rim itself lights up. A zone is light from the rim, as far in as the zone reaches. While a strip is slid, its brightness and its reach are the level: dim and close to the rim at nothing, bright and wide at everything. In Settings a zone that is switched off shows as a dashed outline.
 
+A corner that is tapped lights up as it does on Knurl's website, with the website's numbers. The light is the accent, full in the pad's corner and out at 1.7 times the corner's side. The first tap of a double tap shows it at 60 % until a second would no longer count. The tap that fires the corner sets off a bloom: it swells by a tenth, settles, and is gone after a second and a half, while the icon turns white and goes back to grey by way of the accent. Part of it falls past the rim, which no other light in the drawing does. With Reduce Motion it keeps its size and only fades.
+
 The price is that the level is read from brightness alone, which is coarse, so the meter on screen carries the number.
 
 In the source this style is `glow`. `Sources/Knurl/UI/PadStyle.swift` also holds fourteen others that were tried, and the dev build draws any of them with `--pad-style <name>`.
@@ -29,7 +31,7 @@ The keyline is `solid + clear + max(0, rim − solid − clear) × (1 − 1/√2
 - In `glow`, moving the sliders for edge width and corner size changes almost nothing in the drawing: a corner's light reaches as far as the corner is large, and a strip starts where the corner ends.
 - `glow` is faint at rest in the dark appearance.
 - Changes of outline are not animated.
-- The fourteen styles that were not kept had one or two tuning rounds each and are unfinished in small ways. They stay in the source as a record and for comparison.
+- The fourteen styles that were not kept had one or two tuning rounds each and are unfinished in small ways. They stay in the source as a record and for comparison. The seven that draw a corner as a solid key do not light it when it is tapped.
 
 ## The overlay
 

@@ -10,6 +10,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 - **The unlock password is checked before it is kept.** Settings asks this Mac whether the login password is right before keeping it, and keeps none that the Mac refuses. A slip used to show only at the lock screen, as a wrong password typed there twice.
 - **A glyph beside the password field** shows the letters in place of the dots, and hides them again. It is drawn like the glyphs beside each row in Settings.
 - **The disk image carries a window of its own.** A picture lies behind the two icons: Knurl sits across from a lit corner that holds the link to Applications, and a streak runs from one to the other. It used to open as a plain folder.
+- **A tapped corner lights up on the trackpad drawing,** in Settings and in the tour. The first tap of a double tap shows as a faint light in its corner for as long as a second one would count. The tap that fires the corner sets off a bloom that swells a little past the rim and fades. With Reduce Motion it only fades.
 
 ### Changed
 

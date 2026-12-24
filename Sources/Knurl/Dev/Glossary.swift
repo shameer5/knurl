@@ -128,6 +128,9 @@ enum Glossary {
             Term(name: "Trigger", alsoSaid: ["fire", "go off"],
                  meaning: "A corner action running because the required number of taps or clicks arrived in time.",
                  whereToLook: "Debug console, Log: \"hit 2 of 2\", then the action."),
+            Term(name: "Armed corner", alsoSaid: ["waiting for the second tap", "half a double tap"],
+                 meaning: "A corner that has had the first tap of a double tap. It stays armed for the tap interval, unless the second tap fires it or a tap lands in another corner first. With single taps no corner is ever armed.",
+                 whereToLook: "The corner light on the trackpad diagram, while it is faint. Debug console, Log: \"hit 1 of 2\"."),
             Term(name: "Tap interval",
                  meaning: "The longest pause allowed between the two taps of a double tap (\(n(engine.multiTapInterval)) s).",
                  whereToLook: "Fixed in the engine: EngineConfig.multiTapInterval."),
@@ -164,6 +167,9 @@ enum Glossary {
             Term(name: "Trackpad diagram", alsoSaid: ["the drawing", "the pad picture"],
                  meaning: "The drawing of the trackpad in Settings and the tour. An edge is drawn as a lane and a corner as a key. Each is its own piece with a gap around it, and a lane runs between the keys at its two ends, so no two overlap.",
                  whereToLook: "Settings, left side. The tour. Debug console, Live."),
+            Term(name: "Corner light", alsoSaid: ["the glow in the corner", "the corner lighting up", "the bloom"],
+                 meaning: "The light in a corner of the trackpad diagram when that corner of the trackpad is tapped: faint while the corner is armed, and a bloom that swells and fades when it fires. With Reduce Motion the bloom only fades. A corner with nothing set for it does not light.",
+                 whereToLook: "Settings, the tour and the debug console, while you tap a corner. Terminal: Knurl --snapshot <folder> pad-corner (dev build)."),
             Term(name: "Liquid Glass", alsoSaid: ["glass", "the frosted look"],
                  meaning: "Apple's translucent material in macOS 26. Knurl uses the system's own for the level meter, the toast, the Settings toolbar and the tour's buttons. On macOS 14 and 15 a blur stands in.",
                  whereToLook: "Seen on the level meter. Terminal: Knurl --show meter (dev build)."),
@@ -570,6 +576,7 @@ enum Glossary {
         - Pointer hold. The pointer stays put while you slide.
         - Haptics. You can feel the begin, detent and limit ticks. Try other actuation IDs under Controls and note the numbers you prefer.
         - Corner taps, with tap to click switched on and switched off. Then corner clicks. A fast double tap must still count: if it does not, the two taps are being taken for one flickering contact.
+        - The corner light. With Settings open, double-tap a corner: a faint light after the first tap, a bloom after the second. Tap once and wait: the faint light should go out by itself. Then double-click a corner, do both on the tour's page for corners, and once more with Reduce Motion switched on.
         - Two-finger scrolling that starts with one finger on an edge, and dragging a window with a finger running along an edge. Neither should start a slide.
         - No click-through once Accessibility access is granted.
         - Play/pause, next and previous track, Mission Control. Lock screen last.
