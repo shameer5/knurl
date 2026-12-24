@@ -1110,6 +1110,8 @@ private struct Rig {
     /// One reading smaller than this is not told apart from the gyroscope's noise.
     private let least = KnockConfig().leastSwing
     private func way(_ burst: [Vec3]) -> Vec3 { KnockDetector.firstSwing(burst, least: least) }
+    /// How far the way read from a burst lies from the one it should be. Both are one long.
+    private func off(_ burst: [Vec3], from expected: Vec3) -> Double { (way(burst) - expected).length }
 
     @Test func aStirTheOtherWayAheadOfTheSwingDoesNotSetTheWay() {
         // Clear of the noise and under a quarter of the burst: the burst's own beginnings.
@@ -1123,10 +1125,36 @@ private struct Rig {
         #expect(way(burst).dot(Vec3(1, 0, 0)) > 0.99, "\(way(burst))")
     }
 
+    @Test func aReadingJustClearOfTheNoiseBeginsTheSwing() {
+        // The first falls short of what one reading has to reach by a twentieth. The second clears it by as much.
+        let burst = [Vec3(-0.95, 0, 0) * least, Vec3(1.05, 0, 0) * least]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
     @Test func theSwingEndsWhereTheCaseTurnsBack() {
         // What comes after the swing back is the case ringing. It points where it likes and is no part of the way.
         let burst = [Vec3(4, 0, 0), Vec3(-3, 0, 0), Vec3(2, 5, 0)]
         #expect(way(burst).dot(Vec3(1, 0, 0)) > 0.99, "\(way(burst))")
+    }
+
+    @Test func theWayIsTheWholeSwingAddedUp() {
+        // The largest reading is the swing back, 12 long. A quarter of that is 3: the first reading, 2.8, falls
+        // short of it and the second begins the swing. Three readings keep turning its way, the third nearly
+        // square to where it began. Then the case turns back.
+        let burst = [Vec3(-2.8, 0, 0), Vec3(4, 0, 0), Vec3(4, 4, 0), Vec3(0, 3, 0), Vec3(-2, 1, 0), Vec3(-9, -8, 0)]
+        #expect(off(burst, from: Vec3(8, 7, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aReadingThatTurnsNeitherWayEndsTheSwing() {
+        // Square to the swing so far: not with it, so the swing is over, and what follows is no part of it.
+        let burst = [Vec3(4, 0, 0), Vec3(0, 3, 0), Vec3(5, 0, 0)]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aSwingBackInsideTheNoiseStillEndsTheSwing() {
+        // What begins a swing has to stand clear of the noise. What ends one does not.
+        let burst = [Vec3(4, 0, 0), Vec3(-0.4, 0, 0) * least, Vec3(3, 3, 0)]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
     }
 }
 
