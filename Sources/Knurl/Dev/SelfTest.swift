@@ -31,7 +31,7 @@ enum SelfTest {
     }
 
     /// A window only learns that it can be seen while the app is handling events, as a running app always is.
-    private static func handleEvents(_ seconds: Double) {
+    static func handleEvents(_ seconds: Double) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
@@ -476,6 +476,8 @@ enum SelfTest {
             check("the diagnostic report names its recording from the home folder, not by the account's name",
                   Diagnostics.place(of: recording) == "~/Library/Logs/Knurl/touches.json"
                       && Diagnostics.place(of: URL(fileURLWithPath: "/tmp/touches.json")) == "/tmp/touches.json")
+
+            lockScreenOverlayChecks(check)
 
             // Unlocking with a tap. Nothing here locks the screen or types: only what can be checked without doing either.
             check("the lock screen is not up, and the Mac knows it", !Session.isLocked)

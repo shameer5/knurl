@@ -194,7 +194,9 @@ final class GestureRouter {
             }
             Log.add(.action, "\(slot.title) → \(action.title): " + (outcome.ok ? "done" : outcome.label))
             if outcome.ok { Haptics.tick(.action) }
-            if showHUD { HUD.shared.toast(corner: corner, symbol: outcome.symbol, label: outcome.label) }
+            if showHUD {
+                HUD.shared.toast(corner: corner, symbol: outcome.symbol, label: outcome.label, atLockScreen: action.kind.worksWhileLocked)
+            }
         }
     }
 
