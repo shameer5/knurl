@@ -1427,3 +1427,22 @@ private struct Rig {
         #expect(told.last?.times == [2])
     }
 }
+
+/// Both sensors count in sixteen bits, and the count is kept in 32.
+@Suite struct HowFarOneReportIsAheadOfAnother {
+    private func lead(of count: UInt32, over earlier: UInt32) -> UInt16 {
+        MotionReport(count: count, value: .zero, stamp: 0).lead(over: MotionReport(count: earlier, value: .zero, stamp: 0))
+    }
+
+    @Test func theNextReportIsOneAhead() {
+        #expect(lead(of: 4, over: 3) == 1)
+        // The count starts over after 65 535, about every 82 seconds. Nothing is missing there.
+        #expect(lead(of: 0, over: 65_535) == 1)
+    }
+
+    @Test func aReportThatIsMissingShowsAlsoWhereTheCountStartsOver() {
+        #expect(lead(of: 5, over: 3) == 2)
+        #expect(lead(of: 1, over: 65_535) == 2)
+        #expect(lead(of: 0, over: 65_534) == 2)
+    }
+}

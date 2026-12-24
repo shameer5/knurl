@@ -68,7 +68,7 @@ enum MotionProbe {
         let lock = NSLock()
         var listener = Listener()
         var counts = [0, 0]
-        var lastCount: [UInt32?] = [nil, nil]
+        var latest: [MotionReport?] = [nil, nil]
         var gaps = 0
         var rows: [String] = []
         func age(_ types: [CGEventType]) -> Double {
@@ -79,8 +79,8 @@ enum MotionProbe {
             lock.lock()
             defer { lock.unlock() }
             counts[stream.rawValue] += 1
-            if let last = lastCount[stream.rawValue], report.count != last &+ 1 { gaps += 1 }
-            lastCount[stream.rawValue] = report.count
+            if let last = latest[stream.rawValue], report.lead(over: last) != 1 { gaps += 1 }
+            latest[stream.rawValue] = report
             if csv != nil {
                 rows.append("\(stream.rawValue),\(report.count),\(report.value.x),\(report.value.y),\(report.value.z),\(report.stamp)")
             }

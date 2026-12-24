@@ -30,6 +30,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 - **Knocks on the desk taken for taps.** A knock that is hard for how little it snaps the case round came up through the desk, and is ignored.
 - **Soft taps called a bump on the desk.** A soft tap's sharpest reading counts as tipping the case when its average is lost in the sensor's noise.
 - **The developer build's tap journal listed knocks that were not in the run.** A line for a run that was turned down listed the last few knocks of the two seconds before it. The knocks of a tap that had just been accepted could be among them, and strays that count for nothing. A knock that came as one run ended was listed with that run and missing from its own. The line now lists the knocks of its run and no others. Do not tune a rule on lines from before this.
+- **`--motion` counted samples as lost that were not.** The count each motion sensor puts on its reports starts over after 65 535, about every 82 seconds, and the developer build's motion probe took that for a gap, once for each sensor. It compares the counts in sixteen bits now, as the pairing of the two sensors does.
 
 ### Security
 

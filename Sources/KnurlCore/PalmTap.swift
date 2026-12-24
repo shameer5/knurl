@@ -47,6 +47,10 @@ public struct MotionReport: Equatable, Sendable {
         self.stamp = stamp
     }
 
+    /// How far this report's count is ahead of the other's, in the sixteen bits the sensors count in. The next report
+    /// of a sensor is one ahead of the one before it, also where the count starts over.
+    public func lead(over other: MotionReport) -> UInt16 { UInt16(truncatingIfNeeded: count &- other.count) }
+
     /// 22 bytes: the count, two spare, three little-endian 16.16 fixed-point numbers, then the stamp.
     public init?<Bytes: RandomAccessCollection>(_ bytes: Bytes) where Bytes.Element == UInt8 {
         guard bytes.count == Self.length else { return nil }
@@ -103,7 +107,7 @@ public struct MotionPairer: Sendable {
             edges[me] = Array((edges[me] + [report]).suffix(2))
             // The other sensor's stamp changed to the same number at the same moment.
             if let match = edges[other].last(where: { $0.stamp == report.stamp }) {
-                let said = UInt16(truncatingIfNeeded: me == 0 ? report.count &- match.count : match.count &- report.count)
+                let said = me == 0 ? report.lead(over: match) : match.lead(over: report)
                 // One change in twenty brings back the number from two changes before, and then the match is
                 // with the other sensor's older report, 32 samples out. Acting on that threw away the eight
                 // samples in hand, 333 of them in 22 seconds, the start of a tap among them. The sensors do
@@ -130,7 +134,7 @@ public struct MotionPairer: Sendable {
         var pairs: [Pair] = []
         while let push = waiting[0].first, let turn = waiting[1].first {
             // Above zero: the accelerometer's report is newer than the one that belongs to this turn.
-            let lead = offset.map { Int16(bitPattern: UInt16(truncatingIfNeeded: push.count &- turn.count) &- $0) } ?? 0
+            let lead = offset.map { Int16(bitPattern: push.lead(over: turn) &- $0) } ?? 0
             guard offset != nil || byArrival else { break }
             if lead <= 0 { waiting[0].removeFirst() }
             if lead >= 0 { waiting[1].removeFirst() }
