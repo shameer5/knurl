@@ -401,6 +401,13 @@ public enum LockScreen {
     public static func isReal(identifier: String?, executable: String?) -> Bool {
         identifier == Self.identifier && executable == Self.executable
     }
+
+    /// Whether an overlay may be drawn above the lock screen, where whoever stands in front of the Mac sees it.
+    /// Only one that is `fit` for that: a level, or the label of an action that runs there. And only above a lock
+    /// screen that is there to be seen, on a lit display, for the account whose session it is.
+    public static func mayCarryOverlay(fit: Bool, locked: Bool, accountOnScreen: Bool, displayLit: Bool) -> Bool {
+        fit && locked && accountOnScreen && displayLit
+    }
 }
 
 /// The unlock password in the keychain, as far as the keychain's answer tells whose it is.

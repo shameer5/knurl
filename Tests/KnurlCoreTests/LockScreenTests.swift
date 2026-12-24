@@ -32,3 +32,16 @@ import Testing
         #expect(LockScreen.isReal(identifier: nil, executable: itsPlace) == false)
     }
 }
+
+/// What may be drawn above the lock screen, where whoever stands in front of the Mac sees it.
+@Suite struct WhatMayShowAboveTheLockScreen {
+    @Test func anOverlayFitForItOnALitLockScreenOfThisAccount() {
+        #expect(LockScreen.mayCarryOverlay(fit: true, locked: true, accountOnScreen: true, displayLit: true))
+    }
+
+    // Any one of the four missing is enough, whatever the other three say.
+    @Test(arguments: 0..<15) func nothingInAnyOtherState(_ state: Int) {
+        let (fit, locked, accountOnScreen, displayLit) = (state & 1 != 0, state & 2 != 0, state & 4 != 0, state & 8 != 0)
+        #expect(LockScreen.mayCarryOverlay(fit: fit, locked: locked, accountOnScreen: accountOnScreen, displayLit: displayLit) == false)
+    }
+}
