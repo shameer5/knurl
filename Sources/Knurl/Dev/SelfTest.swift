@@ -200,6 +200,57 @@ enum SelfTest {
               tooNear.sorted().joined(separator: ", "))
     }
 
+    /// The light on a corner of the trackpad drawing, from the router to the feed that the drawing watches. What the
+    /// drawing makes of it is for the pictures to show. No corner has an action here, so one that fires does nothing
+    /// but light up.
+    private static func cornerLightChecks(_ check: (String, Bool, String) -> Void) {
+        let router = GestureRouter.shared
+        var settings = KnurlSettings()
+        settings.haptics = false
+        PadCorner.allCases.forEach { settings[$0] = .none }
+        router.apply(settings)
+        func lit(after seconds: Double) -> [PadCorner: CornerLight] {
+            router.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            return TouchFeed.shared.corners
+        }
+        func said(_ lit: [PadCorner: CornerLight]) -> String {
+            lit.map { "\($0.key.rawValue): \($0.value.isArmed ? "armed" : "fired or let go"), \($0.value.look())" }.joined(separator: "; ")
+        }
+        // Worked out from the time it is asked at, a look is a hair off its round numbers.
+        func isNear(_ look: CornerLight.Look?, _ wanted: CornerLight.Look) -> Bool {
+            look.map { [$0.strength - wanted.strength, $0.size - wanted.size, $0.spill - wanted.spill, $0.icon - wanted.icon].allSatisfy { abs($0) < 0.001 } } ?? false
+        }
+
+        TouchFeed.shared.watch() // as if a window showed the drawing
+        let now = ProcessInfo.processInfo.systemUptime
+        router.arm(ArmedCorner(corner: .topLeft, until: now + 5))
+        let waiting = lit(after: 0.2)
+        check("a corner that waits for its next tap is lit faintly, and no other corner is",
+              waiting.count == 1 && waiting[.topLeft]?.isArmed == true && isNear(waiting[.topLeft]?.look(), .init(strength: 0.6)), said(waiting))
+
+        // What a double tap in the other corner tells it, with a wait so short that the faint light is over before the bloom.
+        router.arm(ArmedCorner(corner: .topRight, until: now))
+        router.handle([.cornerTriggered(.topRight)])
+        router.arm(nil)
+        let fired = lit(after: 0.6)
+        check("one that fires blooms for longer than it waited, and one that waits no longer goes dark",
+              // Known by how long it lasts, since on a busy Mac there is no telling how far it has faded by now.
+              fired.count == 1 && (fired[.topRight]?.duration ?? 0) > 1, said(fired))
+
+        // The bloom is not over yet.
+        TouchFeed.shared.unwatch()
+        router.arm(ArmedCorner(corner: .topLeft, until: now + 5))
+        let unseen = lit(after: 0.1)
+        check("no corner is lit while no window shows the trackpad drawing", unseen.isEmpty, said(unseen))
+
+        let moments = Array(stride(from: 0, through: 1.75, by: 0.05))
+        let usual = moments.map(CornerLight.fired(calm: false).look(after:)), calm = moments.map(CornerLight.fired(calm: true).look(after:))
+        check("a bloom swells and ends dark, and with Reduce Motion it only fades",
+              usual.contains { $0.size > 1.05 } && calm.allSatisfy { abs($0.size - 1) < 0.001 } && isNear(usual.last, .init()) && isNear(calm.last, .init()),
+              "ends at \(usual.last ?? .init()) and \(calm.last ?? .init())")
+    }
+
     /// The update check, with made-up answers standing in for GitHub. Nothing here uses the network, and nothing
     /// is saved: each `Updater` keeps what it hears in memory and goes by a clock that is moved by hand.
     private static func updateChecks(_ check: (String, Bool, String) -> Void) {
@@ -410,6 +461,7 @@ enum SelfTest {
         /// only these, for when somebody is using the Mac.
         func checksThatTouchNothing() {
             iconChecks(check)
+            cornerLightChecks(check)
             updateChecks(check)
             // One Knurl at a time: which running apps a newly opened copy asks to quit.
             let running: [(id: String?, pid: pid_t)] = [("com.shameer.knurl", 10), ("com.shameer.knurl.dev", 11), ("com.apple.finder", 12),
