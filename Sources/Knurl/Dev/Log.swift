@@ -28,7 +28,12 @@ enum Log {
         let time = Date()
         // What a tap on the case led to also goes in the tap journal, and why an unlock stopped: at a lock
         // screen there is no console to read, and one try has to say which step refused.
-        if !isCheck, tapJournalLines.contains(where: text.hasPrefix) { journal(text, in: "palm-taps-journal.txt") }
+        if tapJournalLines.contains(where: text.hasPrefix) { journal(text, in: "palm-taps-journal.txt") }
+        // The overlay journal does the same for the lock screen: what became of an overlay there, whether a touch at
+        // an edge or a corner arrived at all, and what a slide did.
+        if text.hasPrefix("lock screen overlay: ") || (category == .engine || text.contains(" slide ")) && Session.isLocked {
+            journal(text, in: "overlay-journal.txt")
+        }
         if Thread.isMainThread {
             store.append(time: time, category: category, message: text)
         } else {
@@ -36,7 +41,8 @@ enum Log {
         }
     }
 
-    /// A self-test goes through the unlock's steps too. Those are not anybody's try and stay out of the journal.
+    /// A self-test shows overlays and goes through the unlock's steps too. Those are not anybody's, and stay out of the
+    /// journals.
     private static let isCheck = CommandLine.arguments.contains("--selftest")
     private static let tapJournalLines = ["unlock: ", "Double tap beside the trackpad → ", "Triple tap beside the trackpad → ",
                                           "motion sensor ", "the motion sensor ", "the keychain would not give "]
@@ -45,6 +51,7 @@ enum Log {
     /// fact. What may go in one is said where it is written. The release build has no such thing: this is
     /// only called from behind `#if DEBUG`, so that not even a file's name is in it.
     static func journal(_ line: String, in name: String) {
+        guard !isCheck else { return }
         // Lines come from several threads. One writer at a time.
         guard Thread.isMainThread else { return DispatchQueue.main.async { journal(line, in: name) } }
         let folder = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/Knurl", isDirectory: true)
