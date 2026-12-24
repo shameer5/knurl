@@ -12,7 +12,8 @@
 #               the Accessibility permission across rebuilds. docs/development.md, "Keeping permissions across rebuilds".
 #
 # No entitlements file: the app is not sandboxed. It loads private frameworks with dlopen and uses an
-# event tap, and the sandbox forbids both.
+# event tap, and the sandbox forbids both. Every build is signed with the hardened runtime, which needs none
+# for what Knurl does: the frameworks it loads are Apple's own, and it runs no code but its own.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -148,9 +149,10 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# 4. Sign. The hardened runtime and a secure timestamp only mean something with a real identity.
-SIGN_ARGS=(--force --sign "$SIGN_ID" --identifier "$BUNDLE_ID")
-if [[ "$SIGN_ID" != "-" && "$SIGN_ID" != "$LOCAL_ID" ]]; then SIGN_ARGS+=(--options runtime --timestamp); fi
+# 4. Sign. The hardened runtime goes on whatever the identity: it is what keeps another program from starting
+#    Knurl with code of its own inside. A secure timestamp only means something with a real identity.
+SIGN_ARGS=(--force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" --options runtime)
+if [[ "$SIGN_ID" != "-" && "$SIGN_ID" != "$LOCAL_ID" ]]; then SIGN_ARGS+=(--timestamp); fi
 echo "==> codesign"
 if [[ "$SIGN_ID" == "$LOCAL_ID" ]]; then
     # The first time, macOS asks whether codesign may use the key. Nobody may be there to answer, so the wait
@@ -170,7 +172,7 @@ if [[ "$SIGN_ID" == "$LOCAL_ID" ]]; then
         # A codesign that was stopped leaves its half-written copy of the binary behind. Signed in, it is a
         # sealed file that is gone a moment later, and the check below fails.
         find "$APP" -name '*.cstemp' -delete
-        codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+        codesign --force --sign - --identifier "$BUNDLE_ID" --options runtime "$APP"
     fi
 else
     codesign "${SIGN_ARGS[@]}" "$APP"
@@ -179,6 +181,15 @@ fi
 # 5. Check, then report.
 plutil -lint "$APP/Contents/Info.plist"
 codesign --verify --deep --strict --verbose=2 "$APP"
+# Without the hardened runtime another program can start Knurl with code of its own inside it, and that code
+# reads the saved unlock password as Knurl would, with no question from the keychain.
+# Read whole first: under pipefail a grep that stops at its first match fails the codesign that feeds it.
+SIGNATURE="$(codesign --display --verbose=2 "$APP" 2>&1)"
+if ! grep -q -E '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,-]*runtime' <<<"$SIGNATURE"; then
+    rm -rf "$APP"
+    echo "build-app: the app was signed without the hardened runtime. It was removed; nothing was packaged." >&2
+    exit 1
+fi
 
 echo
 echo "Bundle:        $APP"

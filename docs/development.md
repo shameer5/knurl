@@ -71,7 +71,9 @@ A certificate of your own ends that, because every build then counts as the same
 
 Keychain Access marks such a certificate as not trusted. Leave it so: signing does not need it trusted.
 
-`SIGN_ID` names any other identity. With it the script also turns on the hardened runtime and asks for a secure timestamp, which needs a network connection.
+`SIGN_ID` names any other identity. With it the script also asks for a secure timestamp, which needs a network connection.
+
+Every build is signed with the hardened runtime, whatever the identity, and the script stops if the signature comes out without it. Without it another program could start Knurl with code of its own inside, and that code would read the saved unlock password as Knurl does, with no question from the keychain. Knurl needs no entitlement under it: the frameworks it loads are Apple's own.
 
 The app and the dev build are two apps to macOS, with their own settings and permissions.
 

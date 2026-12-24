@@ -25,6 +25,10 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 - **Knocks on the desk taken for taps.** A knock that is hard for how little it snaps the case round came up through the desk, and is ignored.
 - **Soft taps called a bump on the desk.** A soft tap's sharpest reading counts as tipping the case when its average is lost in the sensor's noise.
 
+### Security
+
+- **Every build is signed with the hardened runtime.** 0.1.0 was not. A program running as you could start Knurl with code of its own inside it, and that code would have read the saved unlock password as Knurl does, with no question from the keychain. Measured on a MacBook Air (13-inch, M4) with macOS 26.5.2, on a stand-in program and a made-up keychain item: signed as 0.1.0 was, the inserted code read the item, and signed with the hardened runtime it never ran. If unlocking with a tap is on in your copy of 0.1.0, update.
+
 ## [0.1.0] - 2026-12-21
 
 The first version.
