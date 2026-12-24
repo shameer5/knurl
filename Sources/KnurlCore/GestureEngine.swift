@@ -104,6 +104,18 @@ public enum EngineEvent: Equatable, Sendable {
     case cornerTriggered(PadCorner)
 }
 
+/// A corner on its way to firing: the first tap of a double tap has landed there.
+public struct ArmedCorner: Equatable, Sendable {
+    public let corner: PadCorner
+    /// When the wait for the next tap runs out. A new hit on the same corner moves it on.
+    public let until: Double
+
+    public init(corner: PadCorner, until: Double) {
+        self.corner = corner
+        self.until = until
+    }
+}
+
 /// Turns raw touch frames into edge slides and corner taps.
 ///
 /// Pure and deterministic: time comes in with every call, so tests can replay synthetic frames.
@@ -205,6 +217,15 @@ public final class GestureEngine: @unchecked Sendable {
     }
 
     public var isSliding: Bool { lock.withLock { slide != nil } }
+
+    /// The corner that has been hit, but not yet often enough to fire. Nil once a further hit would no longer count
+    /// with the last. Asking changes nothing: what `process` and `mouseDown` return never mentions it.
+    public func armed(at time: Double) -> ArmedCorner? {
+        lock.withLock {
+            guard let tapCorner, time - lastHitTime <= cfg.multiTapInterval else { return nil }
+            return ArmedCorner(corner: tapCorner, until: lastHitTime + cfg.multiTapInterval)
+        }
+    }
 
     /// One-line description of what the engine is doing, for the debug console.
     public var debugSummary: String {
