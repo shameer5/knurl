@@ -356,6 +356,12 @@ enum SelfTest {
                       && AppDelegate.others(among: running, besides: 14, sparing: 10) == [11]
                       && AppDelegate.others(among: [("com.apple.finder", 12)], besides: 14).isEmpty)
 
+            // A report is pasted into a public issue, and a path from the root starts with the account's name.
+            let recording = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Knurl/touches.json")
+            check("the diagnostic report names its recording from the home folder, not by the account's name",
+                  Diagnostics.place(of: recording) == "~/Library/Logs/Knurl/touches.json"
+                      && Diagnostics.place(of: URL(fileURLWithPath: "/tmp/touches.json")) == "/tmp/touches.json")
+
             // Unlocking with a tap. Nothing here locks the screen or types: only what can be checked without doing either.
             check("the lock screen is not up, and the Mac knows it", !Session.isLocked)
             check("this user has the screen, and the Mac knows that too", Session.isOnScreen)

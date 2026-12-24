@@ -45,11 +45,17 @@ enum Diagnostics {
         lines.append((try? encoder.encode(settings)).flatMap { String(data: $0, encoding: .utf8) } ?? "unreadable")
         lines.append("")
         lines.append("TOUCH RECORDING (replay with: Knurl --replay <file>)")
-        lines.append(recording?.path ?? "saved to a file when this report is copied")
+        lines.append(recording.map(place(of:)) ?? "saved to a file when this report is copied")
         lines.append("")
         lines.append("LOG (last 200 lines)")
         lines.append(Log.store.text(last: 200))
         return lines.joined(separator: "\n")
+    }
+
+    /// A file's path as the report shows it: from `~` when it lies in the home folder. A path from the root
+    /// starts with the account's name, and the report is pasted into public issues.
+    static func place(of file: URL) -> String {
+        (file.path as NSString).abbreviatingWithTildeInPath
     }
 
     /// Copies the report and saves the recent touches beside it, so the moment can be replayed.
