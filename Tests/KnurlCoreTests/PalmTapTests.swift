@@ -1361,3 +1361,69 @@ private struct Rig {
         #expect(Self.verdicts(snaps: [87, 87, 46]) == [.ignored(.throughTheDesk)])
     }
 }
+
+/// With a verdict the recognizer names the knocks it is about. The developer build's tap journal lists those and no
+/// others: a rule tuned on a list with a neighbour's knocks in it is tuned on the wrong numbers.
+@Suite struct WhichKnocksAVerdictIsAbout {
+    typealias Hit = PalmTapsCounted.Hit
+    static let theOtherWay: [Double] = [-1, 0, 0, 0, -1, 0]
+
+    /// What the recognizer makes of these knocks, and when the knocks each verdict is about began.
+    static func judged(_ hits: [Hit], until end: Double = 4) -> [(verdict: PalmTapRecognizer.Verdict, times: [Double])] {
+        var recognizer = PalmTapRecognizer()
+        var out: [(PalmTapRecognizer.Verdict, [Double])] = []
+        var pending = hits
+        for tick in 0...Int(end * 800) {
+            let time = Double(tick) / 800
+            if let next = pending.first, next.at <= time {
+                pending.removeFirst()
+                recognizer.knock(Knock(time: next.at, strength: next.strength, turn: next.turn, signature: next.signature))
+            }
+            if let verdict = recognizer.poll(at: time) { out.append((verdict, recognizer.judged.map(\.time))) }
+        }
+        return out
+    }
+
+    @Test func aRunIsToldWithoutTheTapBeforeIt() throws {
+        // A double tap, and less than two seconds after it two knocks that swung the case opposite ways.
+        let told = Self.judged([Hit(at: 1), Hit(at: 1.2), Hit(at: 2), Hit(at: 2.2, signature: Self.theOtherWay)])
+        try #require(told.count == 2)
+        #expect(told[0].times == [1, 1.2])
+        #expect(told[1].verdict == .ignored(.unlike))
+        #expect(told[1].times == [2, 2.2])
+    }
+
+    @Test func aStrayIsNotAmongThem() {
+        // Between the two knocks, and before them: both times too faint beside them to count.
+        for stray in [1.1, 0.85] {
+            let hits = [Hit(at: 1), Hit(at: stray, strength: 0.008), Hit(at: 1.2, signature: Self.theOtherWay)]
+            let told = Self.judged(hits.sorted { $0.at < $1.at })
+            #expect(told.map(\.verdict) == [.ignored(.unlike)])
+            #expect(told.map(\.times) == [[1, 1.2]])
+        }
+    }
+
+    @Test func theKnockThatBrokeARunIsAmongThem() {
+        for (reason, times) in [(PalmTapRecognizer.Reason.rattle, [1, 1.09]), (.tooMany, [1, 1.2, 1.4, 1.5]),
+                                (.outOfStep, [1, 1.45, 1.56])] {
+            let told = Self.judged(times.map { Hit(at: $0) })
+            #expect(told.map(\.verdict) == [.ignored(reason)])
+            #expect(told.map(\.times) == [times])
+        }
+    }
+
+    @Test func aKnockThatComesOnceTheWaitIsOverBelongsToTheNextRun() {
+        // The wait for a third knock ends at 1.52 s and the verdict would come at 1.56. The knock in between brings
+        // it on early, and is the first of a run of its own.
+        let told = Self.judged([Hit(at: 1), Hit(at: 1.2, signature: Self.theOtherWay),
+                                Hit(at: 1.54), Hit(at: 1.74, signature: Self.theOtherWay)])
+        #expect(told.map(\.verdict) == [.ignored(.unlike), .ignored(.unlike)])
+        #expect(told.map(\.times) == [[1, 1.2], [1.54, 1.74]])
+    }
+
+    @Test func oneKnockAloneIsToldAlone() {
+        let told = Self.judged([Hit(at: 1), Hit(at: 1.2), Hit(at: 2)])
+        #expect(told.last?.verdict == .ignored(.alone))
+        #expect(told.last?.times == [2])
+    }
+}

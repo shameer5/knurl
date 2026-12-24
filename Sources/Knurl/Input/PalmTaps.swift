@@ -44,8 +44,6 @@ final class PalmTaps {
     private var recognizer = PalmTapRecognizer()
     /// Hears what the detector above is set too coarse for, so Settings can say that a tap was too soft.
     private var faint = KnockDetector()
-    /// The latest few knocks, for the journal to say how a run that was turned down looked.
-    private var lately: [Knock] = []
 
     private static let leftOnKey = "motionSensorLeftOn"
 
@@ -161,7 +159,6 @@ final class PalmTaps {
             func uptime(of time: Double) -> Double { ProcessInfo.processInfo.systemUptime - (detector.time - time) }
             if let knock = detector.feed(push: pair.push, turn: pair.turn) {
                 recognizer.knock(knock)
-                lately = Array((lately + [knock]).suffix(4))
                 Log.add(.motion, String(format: "knock %.3f g, turn %.2f°/s, snap %.0f a g", knock.strength, knock.turn, knock.snap / knock.strength))
                 let (began, moving) = (uptime(of: knock.time), !detector.isStill)
                 DispatchQueue.main.async { self.felt(knock.strength / threshold, began: began, moving: moving, bar: threshold) }
@@ -177,10 +174,7 @@ final class PalmTaps {
             switch verdict {
             case let .ignored(reason):
                 Log.add(.motion, "knocks ignored: \(reason.explanation)")
-                // With the last few knocks of the run, those of the last two seconds.
-                let run = lately.filter { detector.time - $0.time < 2 }
-                if reason != .alone { Self.journal("ignored: \(reason.explanation)  \(Self.numbers(run, bar: threshold))") }
-                lately = []
+                if reason != .alone { Self.journal("ignored: \(reason.explanation)  \(Self.numbers(recognizer.judged, bar: threshold))") }
                 DispatchQueue.main.async { PalmTapFeed.shared.refused(reason.explanation, isAlone: reason == .alone) }
             case let .tap(tap):
                 let (began, strengths) = (uptime(of: tap.first), tap.knocks.map { $0.strength / threshold })

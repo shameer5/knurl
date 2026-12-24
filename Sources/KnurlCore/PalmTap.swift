@@ -502,6 +502,9 @@ public struct PalmTapRecognizer: Sendable {
     private var last = (time: -Double.infinity, strength: 0.0)
     /// What `knock` decided, for `poll` to hand over.
     private var decided: Verdict?
+    /// The knocks that the latest verdict is about, oldest first: the run and, if one knock broke it off, that one.
+    /// Strays are not among them, nor is a knock that came once the run was over.
+    public private(set) var judged: [Knock] = []
 
     public init(config: PalmTapConfig = PalmTapConfig()) {
         self.config = config
@@ -536,17 +539,18 @@ public struct PalmTapRecognizer: Sendable {
         }
         let gap = knock.time - pending[pending.count - 1].time
         if gap < config.minGap {
-            refuse(.rattle)
+            refuse(.rattle, at: knock)
         } else if pending.count >= config.most {
-            refuse(.tooMany)
+            refuse(.tooMany, at: knock)
         } else if pending.count == 2, gap * config.haste < pending[1].time - pending[0].time {
-            refuse(.outOfStep)
+            refuse(.outOfStep, at: knock)
         } else {
             pending.append(knock)
         }
     }
 
-    private mutating func refuse(_ reason: Reason) {
+    private mutating func refuse(_ reason: Reason, at knock: Knock) {
+        judged = pending + [knock]
         pending = []
         decided = .ignored(reason)
     }
@@ -572,6 +576,7 @@ public struct PalmTapRecognizer: Sendable {
     /// The verdict on the knocks collected so far.
     private mutating func close(at time: Double) -> Verdict {
         let knocks = pending
+        judged = knocks
         pending = []
         guard let count = PalmCount(rawValue: knocks.count) else { return .ignored(.alone) }
         guard knocks.contains(where: { $0.turn > 0 }),
