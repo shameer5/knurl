@@ -1201,6 +1201,72 @@ private struct Rig {
         let burst = [Vec3(0.9, 0, 0) * least, Vec3(-0.9, 0.3, 0) * least]
         #expect(way(burst) == .zero, "\(way(burst))")
     }
+
+    @Test func aReadingIsHeldAgainstTheSwingFromItsFirstReadingOn() {
+        // The last reading turns with each of the three before it. The first is what it turns against.
+        let burst = [Vec3(10, 0, 0), Vec3(1, 3, 0), Vec3(1, 3, 0), Vec3(1, 3, 0), Vec3(-2, 2, 0)]
+        #expect(off(burst, from: Vec3(13, 9, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aReadingIsHeldAgainstAllFortySevenReadingsBeforeIt() {
+        // The last reading turns with the forty-six before it. The first is what it turns against.
+        let burst = [Vec3(100, 0, 0)] + Array(repeating: Vec3(1, 3, 0), count: 46) + [Vec3(-2, 2, 0)]
+        #expect(off(burst, from: Vec3(146, 138, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func theTurnBackIsJudgedOnAllThreeAxes() {
+        // On two axes each second reading turns with the first. The axis left out is the one it turns back on.
+        for (first, second) in [(Vec3(1, 0, 3), Vec3(0.5, 0, -3)), (Vec3(3, 1, 0), Vec3(-3, 0.5, 0)),
+                                (Vec3(0, 3, 1), Vec3(0, -3, 0.5))] {
+            #expect(off([first, second], from: first.unit) < 1e-9, "\(way([first, second]))")
+        }
+    }
+
+    @Test func aReadingsSizeCountsAllThreeAxes() {
+        // On two axes each first reading is a twentieth of the second. With the third it is three quarters of it.
+        for (first, second) in [(Vec3(0.2, 0, 3), Vec3(-4, 0, 0)), (Vec3(3, 0.2, 0), Vec3(0, -4, 0)),
+                                (Vec3(0, 3, 0.2), Vec3(0, 0, -4))] {
+            #expect(off([first, second], from: first.unit) < 1e-9, "\(way([first, second]))")
+        }
+    }
+
+    @Test func aSwingOfFortyEightReadingsIsAddedUpWhole() {
+        let burst = Array(repeating: Vec3(2, 0, 0), count: 47) + [Vec3(1, 6, 0)]
+        #expect(off(burst, from: Vec3(95, 6, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func oneReadingAtTheEdgeOfTheNoiseIsASwing() {
+        let burst = [Vec3(1, 0, 0) * least]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aFirstReadingAtTheEdgeOfTheNoiseBeginsTheSwing() {
+        let burst = [Vec3(-1, 0, 0) * least, Vec3(2, 0, 0) * least]
+        #expect(off(burst, from: Vec3(-1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aFirstReadingAThousandthInsideTheNoiseDoesNot() {
+        let burst = [Vec3(-0.999, 0, 0) * least, Vec3(2, 0, 0) * least]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aTinyReadingThatTurnsWithTheSwingIsAddedToIt() {
+        // About a hundredth of what one reading has to reach to begin a swing.
+        let burst = [Vec3(2, 0, 0) * least, Vec3(0.01, 0.002, 0) * least, Vec3(0.4, 2, 0) * least]
+        #expect(off(burst, from: Vec3(2.41, 2.002, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aTinySwingBackStillEndsTheSwing() {
+        // A hundredth of what one reading has to reach to begin a swing.
+        let burst = [Vec3(2, 0, 0) * least, Vec3(-0.01, 0, 0) * least, Vec3(1, 4, 0) * least]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func theQuarterIsOfTheLargestReadingHoweverLarge() {
+        // The first reading is eight times the noise, and a fiftieth of the largest.
+        let burst = [Vec3(-8, 0, 0) * least, Vec3(400, 0, 0) * least]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
 }
 
 @Suite struct TapsAsTheSensorShowsThem {
