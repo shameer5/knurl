@@ -280,6 +280,24 @@ enum SelfTest {
         check("while it waits for an answer the row is switched off and reads Checking",
               waiting.isAsking && !shown(waiting).item.isEnabled && shown(waiting).item.title == "Checking for Updates…", "")
 
+        // Settings that live in memory stand in for the saved ones, so that nothing is written anywhere; each new
+        // `Updater` is Knurl opened again.
+        let own = RememberedSettings()
+        asked = 0
+        var opened: [UpdateCheck.Standing] = []
+        for _ in 1...10 {
+            let again = Updater(defaults: own, running: "0.1.0", now: { clock }) { errand in
+                asked += 1
+                Updater.canned("v0.1.0")(errand)
+            }
+            again.watch { true }
+            opened.append(again.standing)
+            clock += UpdateCheck.interval / 10 - 1
+        }
+        check("opened ten times in a day Knurl asks once, and knows the answer each time",
+              asked == 1 && opened.allSatisfy { $0 == .upToDate },
+              "asked \(asked), knew it \(opened.filter { $0 == .upToDate }.count) of 10")
+
         var choice = KnurlSettings()
         (choice.checksForUpdates, choice.edgeWidthMM) = (false, 12)
         let store = SettingsStore.preview(choice)
@@ -743,6 +761,11 @@ final class RememberedSettings: UserDefaults {
     var kept: [String: Bool] = [:]
     override func bool(forKey name: String) -> Bool { kept[name] ?? false }
     override func set(_ value: Bool, forKey name: String) { kept[name] = value }
+    /// Whatever is kept that is not a flag.
+    var others: [String: Any] = [:]
+    override func object(forKey name: String) -> Any? { others[name] }
+    override func string(forKey name: String) -> String? { others[name] as? String }
+    override func set(_ value: Any?, forKey name: String) { others[name] = value }
 }
 /// A network that takes every question and never answers. Nothing leaves the Mac.
 private final class NeverAnswers: URLProtocol {
