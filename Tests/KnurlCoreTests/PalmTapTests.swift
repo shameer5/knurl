@@ -1133,4 +1133,66 @@ private struct Rig {
         #expect(rig.knocks.count == 2)
         #expect(rig.verdicts == [.ignored(.throughTheDesk)])
     }
+
+    // Three taps unlock the Mac, so three knocks are held to the desk as two are.
+    @Test func threeKnocksOnTheDeskAreNotATripleTap() {
+        let rig = Rig(seconds: 2.5, [.onTheDesk(at: 1, g: 0.2), .onTheDesk(at: 1.2, g: 0.22), .onTheDesk(at: 1.4, g: 0.2)])
+        #expect(rig.knocks.count == 3)
+        #expect(rig.verdicts == [.ignored(.throughTheDesk)])
+    }
+
+    @Test func twoTapsAndAKnockOnTheDeskAreNotATripleTap() {
+        let rig = Rig(seconds: 2.5, [.tap(at: 1), .tap(at: 1.2), .onTheDesk(at: 1.4, g: 0.06)])
+        #expect(rig.knocks.count == 3)
+        #expect(rig.verdicts == [.ignored(.throughTheDesk)])
+    }
+
+    @Test func aKnockOnTheDeskAheadOfATapIsNotATapEither() {
+        let rig = Rig(seconds: 2, [.onTheDesk(at: 1, g: 0.06), .tap(at: 1.25, size: 1.5)])
+        #expect(rig.knocks.count == 2)
+        #expect(rig.verdicts == [.ignored(.throughTheDesk)])
+    }
+
+    // It is how sharply a knock turns the case for its strength that tells, not the strength.
+    @Test func hardTapsOnTheCaseAreStillATap() {
+        let rig = Rig(seconds: 2, [.tap(at: 1, size: 4), .tap(at: 1.2, size: 1.6)])
+        #expect(rig.knocks.count == 2)
+        #expect(rig.counts == [2])
+    }
+
+    /// What the recognizer makes of knocks 0.2 s apart that each snapped the case round by this many degrees per
+    /// second for each g of their strength.
+    static func verdicts(snaps: [Double], strength: Double = 0.2) -> [PalmTapRecognizer.Verdict] {
+        var recognizer = PalmTapRecognizer()
+        var verdicts: [PalmTapRecognizer.Verdict] = []
+        var pending = snaps.enumerated().map {
+            Knock(time: 1 + 0.2 * Double($0.offset), strength: strength, turn: 1, signature: [1, 0, 0, 0, 1, 0], snap: $0.element * strength)
+        }
+        for tick in 0...Int(3 * 800) {
+            let time = Double(tick) / 800
+            if let next = pending.first, next.time <= time {
+                pending.removeFirst()
+                recognizer.knock(next)
+            }
+            if let verdict = recognizer.poll(at: time) { verdicts.append(verdict) }
+        }
+        return verdicts
+    }
+
+    static func counts(snaps: [Double]) -> [Int] {
+        verdicts(snaps: snaps).compactMap { if case let .tap(tap) = $0 { tap.count.rawValue } else { nil } }
+    }
+
+    // The bar stands between what was measured: 46 was the most of 19 knocks on the desk out of 21, and 87 the
+    // least of the taps on the case.
+    @Test func theBarStandsBetweenTheDeskAndTheCaseAsTheyWereMeasured() {
+        #expect(Self.verdicts(snaps: [46, 46]) == [.ignored(.throughTheDesk)])
+        #expect(Self.verdicts(snaps: [46, 46, 46]) == [.ignored(.throughTheDesk)])
+        #expect(Self.counts(snaps: [87, 87]) == [2])
+        #expect(Self.counts(snaps: [87, 87, 87]) == [3])
+        // One knock under the bar is enough, wherever it comes among the three.
+        #expect(Self.verdicts(snaps: [46, 87, 87]) == [.ignored(.throughTheDesk)])
+        #expect(Self.verdicts(snaps: [87, 46, 87]) == [.ignored(.throughTheDesk)])
+        #expect(Self.verdicts(snaps: [87, 87, 46]) == [.ignored(.throughTheDesk)])
+    }
 }
