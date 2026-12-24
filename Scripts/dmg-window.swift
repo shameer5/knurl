@@ -14,7 +14,7 @@
 import Foundation
 
 // The look. Scripts/make-dmg-background.swift draws the picture for these places.
-let content = (width: 640, height: 400)                     // points: the picture's size
+let content = (width: 640, height: 400)                     // points: what the window shows of the picture
 let titleBar = 28                                           // the window's frame is the picture plus this
 let iconSize = 144.0, textSize = 12.0
 let picture = ".background.tiff"

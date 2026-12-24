@@ -3,8 +3,12 @@
 // Run:    swift Scripts/make-dmg-background.swift
 //
 // Needs only the Command Line Tools (AppKit and Core Text).
-// Writes: Resources/dmg-background.png       640 by 400, one pixel a point
+// Writes: Resources/dmg-background.png       640 by 440, one pixel a point
 //         Resources/dmg-background@2x.png    the same at two pixels a point
+//
+// The window shows 640 by 400 of it. The 40 points below are more of the same surface: Finder puts the
+// picture's top left in the window's and shows as much as fits, so a title bar that is not the height
+// Scripts/dmg-window.swift counts on shows surface, where a picture cut to size would show a white strip.
 //
 // Scripts/make-dmg.sh packs the two into one file for Finder. Scripts/dmg-window.swift puts the icons over
 // them: Knurl.app with its middle at (170, 244) and the link to Applications at (516, 130), counted from the
@@ -14,7 +18,8 @@
 import AppKit
 
 let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-let size = CGSize(width: 640, height: 400)
+let size = CGSize(width: 640, height: 400)        // what the window shows
+let below: CGFloat = 40                             // drawn under it, in the surface's last colour
 
 func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -35,11 +40,11 @@ func systemFont(_ design: NSFontDescriptor.SystemDesign, size: CGFloat, weight: 
 }
 
 func picture(scale: CGFloat) -> CGImage {
-    let context = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+    let context = CGContext(data: nil, width: Int(size.width * scale), height: Int((size.height + below) * scale),
                             bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     // Points from the top left, the way Finder counts the places of icons.
-    context.translateBy(x: 0, y: size.height * scale)
+    context.translateBy(x: 0, y: (size.height + below) * scale)
     context.scaleBy(x: scale, y: -scale)
     let everywhere: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation]
 
