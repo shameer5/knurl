@@ -54,5 +54,5 @@ body:
     id: report
     attributes:
       label: Diagnostic report
-      description: Optional. From the dev build's debug console, Status, "Copy diagnostic report". Read it first. It holds no password and nothing you typed, but it lists your Knurl settings.
+      description: Optional. From the dev build's debug console, Status, "Copy diagnostic report". Read it first. It holds no password and no key you pressed, but it lists your Knurl settings, and its log says when the case was knocked, hard typing included.
       render: text

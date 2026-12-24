@@ -7,7 +7,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 ### Added
 
 - **An update check.** Once a day Knurl asks GitHub for the number of its newest version. The menu bar icon's menu has a row that reads Up to Date, or Update Available with the new number, and the icon carries a dot while an update waits. Settings shows a button under the trackpad drawing, and General has an Updates section with a switch that turns the daily check off. Updating is still done by hand: Knurl opens the release page and installs nothing.
-- **The unlock password is checked as you type it in.** Settings asks this Mac whether the login password is right before keeping it, and keeps none that the Mac refuses. A slip used to show only at the lock screen, as a wrong password typed there twice.
+- **The unlock password is checked before it is kept.** Settings asks this Mac whether the login password is right before keeping it, and keeps none that the Mac refuses. A slip used to show only at the lock screen, as a wrong password typed there twice.
 - **A glyph beside the password field** shows the letters in place of the dots, and hides them again. It is drawn like the glyphs beside each row in Settings.
 
 ### Changed
@@ -23,7 +23,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 - **The developer build's diagnostic report named the account.** It named the touch recording it saved by its whole path, which starts with the account's name, and the report is made to be pasted into an issue. The path now starts at `~`.
 - **A try to unlock does not outlive a sleep of the Mac.** Its waits ran on a clock that stands still while the Mac sleeps, so a try that a sleep cut off could have typed the password when the Mac woke, for whoever woke it. A try now ends once the Mac has slept for more than half a second. Found by reading the code, not seen to happen.
 - **Taps on one spot refused as "landed in different places".** The way a knock turned the case was read from an average that the case's own swing back could flip. It is now read from the first swing. On recorded taps, 23 of 23 are accepted where 14 were.
-- **Motion samples lost between the two sensors.** About 1.6 % of samples were thrown away while pairing the accelerometer with the gyroscope, sometimes the start of a tap. None are lost now.
+- **Motion samples lost between the two sensors.** About 1.6 % of samples were thrown away while pairing the accelerometer with the gyroscope, sometimes the start of a tap. Played back, the six recordings lose none now.
 - **Knocks on the desk taken for taps.** A knock that is hard for how little it snaps the case round came up through the desk, and is ignored.
 - **Soft taps called a bump on the desk.** A soft tap's sharpest reading counts as tipping the case when its average is lost in the sensor's noise.
 

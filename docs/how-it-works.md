@@ -75,11 +75,11 @@ Taps beside the trackpad are heard by a sensor that also feels typing, clicking 
 
 - Each knock comes 0.10 to 0.50 s after the one before, and the first after 0.3 s of quiet.
 - After two knocks Knurl waits for a third: 1.6 times the gap between the first two, at most half a second. If nothing is set for a triple tap and unlocking is off, it does not wait, and a double tap answers 0.15 s after its second knock.
-- A third knock keeps step with the first two: slow, slow, quick is not a triple tap. A fourth knock cancels the lot.
+- A third knock keeps step with the first two: slow, slow, quick is not a triple tap. A fourth knock within 0.15 s of the third cancels the lot. One that comes later is not part of the tap, and the three stand.
 - Each knock stands out from what the case was already doing, so the ringing of one knock is not taken for the next, and on a train the bar rises by itself.
 - A knock with less than a third of the strength of the strongest one is a stray. It is not counted, and it is not held against the tap.
 - The knocks landed on the case. A tap there snaps the case round, sharply for its strength, and the gyroscope shows it before the accelerometer shows the knock. A knock on the desk comes up through the feet and turns the Mac slowly or not at all: one such knock among them and it is not a tap.
-- The knocks did not swing the case opposite ways, which one finger on one spot does not do. The way is read from the first swing alone, because the case swings straight back.
+- Neighbouring knocks did not move the case opposite ways, which one finger on one spot does not do. Two things are compared, the way each knock first pushed the case and the way it first swung it round, and the tap is refused when the two knocks come out nearer opposite than at right angles, taken together. The swing is read from the first swing alone, because the case swings straight back.
 - No key, mouse button or trackpad touch from 0.3 s before the first knock on. Typing never counts, and neither does a tap on a corner.
 - The Mac is lying still, not being carried or shifted.
 

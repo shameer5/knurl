@@ -455,7 +455,7 @@ public struct PalmTapConfig: Equatable, Sendable {
     /// sensor's noise and two taps on one spot can come out a right angle apart; taps on opposite sides of
     /// the case come out opposite.
     public var alike = -0.5
-    /// A tap on the case snaps it round: in 57 recorded taps the gyroscope's sharpest reading came to 87 degrees
+    /// A tap on the case snaps it round: in the 57 knocks of the recorded taps the gyroscope's sharpest reading came to 87 degrees
     /// per second or more for each g of the knock. A knock on the desk reaches the Mac through its feet and
     /// turns it slowly: 19 to 46 in 19 of 21, and 58 and 85 in the other two. A knock under this many is not a
     /// tap on the case, and one such knock is enough to say the others were not either.
