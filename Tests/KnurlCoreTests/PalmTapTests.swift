@@ -757,6 +757,43 @@ private struct Bench {
         display.foundAsleep()
         #expect(display.dark(at: 40) == 10)
     }
+
+    // A sleep that is called off wakes no display, because none went to sleep: nobody says that the display
+    // is lit. The Mac says that it woke, and the display is asked.
+    @Test func aMacThatWokeWithItsDisplayLitIsListenedToAgain() {
+        var display = DarkDisplay()
+        display.woke()
+        display.macGoingToSleep()
+        #expect(display.dark(at: 5) == .infinity)
+        display.macWoke(displayAsleep: false)
+        #expect(display.dark(at: 6) == nil)
+        #expect(settings.listensForPalmTaps(dark: display.dark(at: 6), locked: false))
+        // And a copy that had been told nothing of its display before the Mac went to sleep.
+        var untold = DarkDisplay()
+        untold.macGoingToSleep()
+        untold.macWoke(displayAsleep: false)
+        #expect(untold.dark(at: 6) == nil)
+    }
+
+    // A Mac that stirs in its sleep wakes too, behind a display that stays dark. It is still not listened to.
+    @Test func aMacThatWokeBehindADarkDisplayStaysDarkForGood() {
+        var display = DarkDisplay()
+        display.slept(at: 10)
+        display.macGoingToSleep()
+        display.macWoke(displayAsleep: true)
+        let stirring = display.dark(at: 7200)
+        #expect(stirring == .infinity)
+        #expect(listenedTo(stirring) == false)
+        #expect(unlocks(stirring) == false)
+    }
+
+    // Waking says nothing about how long a display has been dark: the two minutes do not start again.
+    @Test func aMacThatWokeDoesNotStartTheCountOfADarkDisplayAgain() {
+        var display = DarkDisplay()
+        display.slept(at: 10)
+        display.macWoke(displayAsleep: true)
+        #expect(display.dark(at: 40) == 30)
+    }
 }
 
 @Suite struct FittingToSomeonesTaps {

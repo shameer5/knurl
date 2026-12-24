@@ -351,6 +351,13 @@ public struct DarkDisplay: Equatable, Sendable {
     /// sleep does not light its display: it is dark for good, until the display says that it is lit.
     public mutating func macGoingToSleep() { told = .dark(since: -.infinity) }
 
+    /// The Mac has woken. A sleep that was called off wakes no display, because none went to sleep, so nobody
+    /// says that the display is lit: it is asked. One that is still asleep changes nothing, since a Mac stirs in
+    /// its sleep behind a dark display.
+    public mutating func macWoke(displayAsleep: Bool) {
+        if !displayAsleep { told = .lit }
+    }
+
     /// The display was asked, and says that it is asleep. Believed only by a copy of Knurl that has been told
     /// nothing yet: one opened behind a dark display was not there when it went dark, so for it the display has
     /// been dark for nobody knows how long. Once Knurl has been told, what it was told counts: the word that a

@@ -70,6 +70,8 @@ final class PalmTaps {
         }
         watch(NSWorkspace.screensDidWakeNotification) { $0.display.woke() }
         watch(NSWorkspace.willSleepNotification) { $0.display.macGoingToSleep() }
+        // A sleep that is called off leaves the display lit, and no display says that it woke.
+        watch(NSWorkspace.didWakeNotification) { $0.display.macWoke(displayAsleep: Session.displayIsAsleep) }
         let distributed = DistributedNotificationCenter.default()
         watch(.init("com.apple.screenIsLocked"), in: distributed) { $0.saidLocked = true }
         watch(.init("com.apple.screenIsUnlocked"), in: distributed) { $0.saidLocked = false }
