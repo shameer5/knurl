@@ -28,6 +28,8 @@ public enum ActionSlot: Hashable, CaseIterable, Sendable {
 /// What an edge slide controls.
 public enum EdgeTarget: String, Codable, CaseIterable, Sendable {
     case off, volume, brightness, keyboard
+    /// Where a media player is in its track.
+    case playback
 }
 
 public enum SlideMode: String, Codable, CaseIterable, Sendable {
@@ -109,6 +111,8 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
     public var rightEdge: EdgeTarget = .volume
     public var topEdge: EdgeTarget = .keyboard
     public var bottomEdge: EdgeTarget = .off
+    /// The bundle identifier of the player that an edge set to `playback` moves. nil goes by what is in front and what plays.
+    public var playbackPlayer: String?
 
     public var topLeftCorner: CornerAction = .playPause
     public var topRightCorner: CornerAction = .mute
@@ -163,6 +167,7 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
         rightEdge = value(.rightEdge, d.rightEdge)
         topEdge = value(.topEdge, d.topEdge)
         bottomEdge = value(.bottomEdge, d.bottomEdge)
+        playbackPlayer = value(.playbackPlayer, d.playbackPlayer)
         topLeftCorner = value(.topLeftCorner, d.topLeftCorner)
         topRightCorner = value(.topRightCorner, d.topRightCorner)
         bottomLeftCorner = value(.bottomLeftCorner, d.bottomLeftCorner)

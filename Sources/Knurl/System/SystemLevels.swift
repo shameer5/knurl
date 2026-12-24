@@ -3,11 +3,12 @@ import CoreAudio
 import IOKit
 import KnurlCore
 
-/// Reads and writes the three things an edge slide can control. Levels are 0…1; nil means "not available right now".
+/// Reads and writes the three levels an edge slide can control. Levels are 0…1; nil means "not available right now".
+/// The playback position is not one of them: it belongs to a player, and `Players` asks for it and moves it.
 enum SystemLevels {
     static func get(_ target: EdgeTarget) -> Double? {
         switch target {
-        case .off: nil
+        case .off, .playback: nil
         case .volume: Audio.volume
         case .brightness: Display.brightness
         case .keyboard: KeyboardLight.brightness
@@ -18,7 +19,7 @@ enum SystemLevels {
     static func set(_ target: EdgeTarget, _ level: Double) -> Bool {
         let level = level.clamped(to: 0...1)
         switch target {
-        case .off: return false
+        case .off, .playback: return false
         case .volume: return Audio.setVolume(level)
         case .brightness: return Display.setBrightness(level)
         case .keyboard: return KeyboardLight.setBrightness(level)

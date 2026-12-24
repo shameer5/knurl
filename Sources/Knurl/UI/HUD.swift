@@ -444,6 +444,7 @@ struct MeterView: View {
         case .volume: muted || level == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill"
         case .brightness: "sun.max.fill"
         case .keyboard: "light.max"
+        case .playback: "playpause.fill"
         case .off: "circle.slash"
         }
     }

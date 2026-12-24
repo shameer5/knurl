@@ -58,6 +58,7 @@ extension EdgeTarget {
         case .volume: "Volume"
         case .brightness: "Display Brightness"
         case .keyboard: "Keyboard Backlight"
+        case .playback: "Playback Position"
         }
     }
 
@@ -67,6 +68,7 @@ extension EdgeTarget {
         case .volume: "speaker.wave.2.fill"
         case .brightness: "sun.max.fill"
         case .keyboard: "light.max"
+        case .playback: "playpause.fill"
         }
     }
 }
