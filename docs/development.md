@@ -93,7 +93,7 @@ The script needs Pillow (`pip install pillow`). It renders the views off screen 
 1. Set the new version in `VERSION` and add its section to [CHANGELOG.md](../CHANGELOG.md).
 2. Change the file name in the README's Install section to match.
 3. Run `./Scripts/test.sh`, and `--selftest --quiet` from a dev build.
-4. From a clean clone, run `./Scripts/make-dmg.sh`. It builds the release app first.
+4. From a clean clone, run `./Scripts/make-dmg.sh`. It builds the release app first and signs it ad-hoc, whatever your keychain holds: set `SIGN_ID` to sign a release with an identity. It ends by naming how the app is signed and the tag to use.
 5. Tag the commit `v<version>` and attach `dist/Knurl-<version>.dmg` to a GitHub release with that section of the changelog as its notes.
 
 Every installed copy reads that tag to learn whether it is behind, so the tag has to be the version: `v0.2.0` or `0.2.0`. Publish a beta as a pre-release. GitHub then leaves it out of the latest release, and Knurl would not offer a version with a hyphen in its name anyway.
