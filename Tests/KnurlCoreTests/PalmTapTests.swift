@@ -1156,6 +1156,51 @@ private struct Rig {
         let burst = [Vec3(4, 0, 0), Vec3(-0.4, 0, 0) * least, Vec3(3, 3, 0)]
         #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
     }
+
+    @Test func aReadingOfJustAQuarterBeginsTheSwing() {
+        // The largest reading is 4 long and a quarter of that is 1, which the first reading reaches and no more.
+        let burst = [Vec3(-1, 0, 0), Vec3(4, 0, 0)]
+        #expect(off(burst, from: Vec3(-1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aReadingAThousandthShortOfAQuarterDoesNot() {
+        let burst = [Vec3(-0.999, 0, 0), Vec3(4, 0, 0)]
+        #expect(off(burst, from: Vec3(1, 0, 0)) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func theSwingLastsAsLongAsTheCaseKeepsTurning() {
+        // Six readings, each turning with all that came before it. No count ends a swing.
+        let burst = [Vec3(4, 0, 0), Vec3(4, 1, 0), Vec3(3, 3, 0), Vec3(0, 6, 0), Vec3(-1, 5, 0), Vec3(-2, 3, 0)]
+        #expect(off(burst, from: Vec3(8, 18, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aReadingIsHeldAgainstTheWholeSwingSoFar() {
+        // The last reading turns against the largest one before it, and with all of them added up.
+        let burst = [Vec3(5, 0, 0), Vec3(0.1, 4, 0), Vec3(0.1, 4, 0), Vec3(-1, 3, 0)]
+        #expect(off(burst, from: Vec3(4.2, 11, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aReadingNearlySquareToTheSwingIsStillPartOfIt() {
+        // Eighty-eight and a half degrees from the swing so far.
+        let burst = [Vec3(4, 0, 0), Vec3(0.1, 4, 0)]
+        #expect(off(burst, from: Vec3(4.1, 4, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aReadingInsideTheNoiseThatTurnsWithTheSwingDoesNotEndIt() {
+        let burst = [Vec3(4, 0, 0), Vec3(0.6, 0, 0) * least, Vec3(0.5, 4, 0)]
+        #expect(off(burst, from: Vec3(4.8, 4, 0).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func theWayHasAllThreeAxes() {
+        // Every burst above lies flat. The case turns about all three axes.
+        let burst = [Vec3(1, 2, 2), Vec3(2, 1, 2)]
+        #expect(off(burst, from: Vec3(3, 3, 4).unit) < 1e-9, "\(way(burst))")
+    }
+
+    @Test func aBurstInsideTheNoiseHasNoWay() {
+        let burst = [Vec3(0.9, 0, 0) * least, Vec3(-0.9, 0.3, 0) * least]
+        #expect(way(burst) == .zero, "\(way(burst))")
+    }
 }
 
 @Suite struct TapsAsTheSensorShowsThem {
