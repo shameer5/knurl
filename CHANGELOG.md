@@ -12,9 +12,9 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 
 ### Changed
 
-- **Knurl uses the network now, for that one question.** 0.1.0 had no network code at all. The question holds nothing about you, your Mac or the version you run. [Permissions and privacy](README.md#permissions-and-privacy) says what is sent and what is kept.
+- **Knurl uses the network now, for that one question.** 0.1.0 had no network code at all. The question holds nothing about you, your Mac or the version you run. [Permissions and privacy](https://github.com/shameer5/knurl#permissions-and-privacy) says what is sent and what is kept.
 - **A copy of 0.1.0 cannot hear about this.** It has no update check, so the first version with one has to be fetched by hand.
-- **After updating, macOS takes Knurl for a new app.** Releases are ad-hoc signed, so that holds for every version. Gatekeeper asks as it did the first time, Accessibility has to be granted again (Settings, General, **Grant access** clears the old entry and asks afresh), and unlocking with a tap needs its password typed in again. [Updating](README.md#updating) has the steps.
+- **After updating, macOS takes Knurl for a new app.** Releases are ad-hoc signed, so that holds for every version. Gatekeeper asks as it did the first time, Accessibility has to be granted again (Settings, General, **Grant access** clears the old entry and asks afresh), and unlocking with a tap needs its password typed in again. [Updating](https://github.com/shameer5/knurl#updating) has the steps.
 - **Knurl listens for the tap that unlocks after the lock screen has gone dark.** The display goes dark about five seconds after the Mac is locked, and the motion sensor went off with it, so a key had to be touched before tapping. With unlocking on, Knurl now listens for two minutes after the display goes dark at the lock screen, for the tap that unlocks and for nothing else. It wakes the display and types once the display is lit. A Mac that says it is going to sleep is not listened to from that moment. It has unlocked one Mac from a dark lock screen, three times, on 24 December 2026.
 
 ### Fixed

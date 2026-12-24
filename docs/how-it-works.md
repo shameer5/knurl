@@ -89,7 +89,7 @@ A corner tap also jolts the case, and a corner and a tap on the case can be set 
 
 ### While the Mac is locked
 
-A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes volume and brightness, which the keyboard's keys change there too.
+A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes the level its edge is set to, which is volume, brightness or the keyboard backlight.
 
 Once the display is dark the motion sensor is off and a tap on the case is not heard. With [unlocking](unlock.md) on it stays on for two minutes more at the lock screen, and in that time three taps unlock and no other tap does anything. It goes off at once when the Mac says it is going to sleep, and comes back on when the display next wakes, or when the Mac wakes with its display still lit. A copy of Knurl opened behind a dark display listens for nothing until the display has been lit.
 
