@@ -234,7 +234,10 @@ extension SettingsRootView {
             // macOS also closes a sheet on Escape without pressing Cancel.
             .interactiveDismissDisabled()
             .onChange(of: password) { refusal = nil }
-            .onChange(of: typing) { was, now in handOver(from: was, to: now) }
+            .onChange(of: typing) { was, now in
+                if now == true { leaveAsTyped() }
+                handOver(from: was, to: now)
+            }
         }
 
         /// Asks the Mac about the password first, and saves only one it did not call wrong: a slip here would
@@ -267,6 +270,15 @@ extension SettingsRootView {
         private func reveal(_ wanted: Bool) {
             if NSApp.keyWindow?.firstResponder is NSTextView { owed = wanted }
             shown = wanted
+        }
+
+        /// Keeps macOS from changing what is typed in the field for letters. That is an ordinary field, and in those
+        /// macOS swaps in the user's text replacements: a password with one in it went to the check as another. It
+        /// may also complete a word ahead of the cursor, and a space in the password would accept that.
+        private func leaveAsTyped() {
+            guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+            editor.enabledTextCheckingTypes = 0
+            editor.inlinePredictionType = .no
         }
 
         /// Hands the keyboard to the field that took another's place. The field that went lets go of the keyboard
