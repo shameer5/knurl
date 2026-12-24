@@ -330,6 +330,51 @@ enum SelfTest {
         let edge = NSPoint(x: 9, y: 3.5)
         check("and the trackpad outline sits where it sat", ink(plain, at: edge) > 0.9
                   && ink(dotted, at: NSPoint(x: edge.x + margin.width, y: edge.y + margin.height)) > 0.9, "")
+        unansweredChecks(check)
+    }
+
+    /// The update check on a Mac with no network. The question goes all the way but for the last step: it is handed
+    /// to a network that never answers, so nothing leaves the Mac. Its time runs twenty times as fast as for a real one.
+    private static func unansweredChecks(_ check: (String, Bool, String) -> Void) {
+        let hurry = 20.0
+        var patience: [Bool: TimeInterval] = [:]
+        func updater() -> Updater {
+            Updater(defaults: nil, running: "0.1.0", ask: { errand in
+                patience[errand.byHand] = errand.patience
+                errand.patience /= hurry
+                Updater.send(URLRequest(url: URL(string: "https://knurl.invalid/")!), for: errand, over: NeverAnswers.network)
+            })
+        }
+        /// Waits for two seconds at most, which stand for forty.
+        func wait(until done: () -> Bool) -> Bool {
+            let end = Date().addingTimeInterval(2)
+            while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            return done()
+        }
+
+        var isOn = true
+        let daily = updater(), byHand = updater()
+        daily.watch { isOn }
+        var heard: Bool?
+        byHand.check { heard = $0 }
+        let gaveUp = wait { !byHand.isAsking }
+        check("with no network a check asked for by hand gives up within a few seconds and says so",
+              gaveUp && heard == false && byHand.cameBackEmpty && (patience[true] ?? .infinity) <= 10,
+              "\(patience[true] ?? 0) s in all" + (gaveUp ? "" : ", still asking after 40"))
+        check("and the daily one goes on waiting for the network to come back", daily.isAsking,
+              "\(patience[false] ?? 0) s in all")
+
+        _ = wait { NeverAnswers.letGo == 1 }
+        isOn = false
+        daily.checkIfDue()
+        let calledOff = !daily.isAsking && wait { NeverAnswers.letGo == 2 }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1)) // for an answer that must not be heard any more
+        check("switching the daily check off calls off its question that is still waiting, and claims no failure",
+              calledOff && !daily.cameBackEmpty, "")
+        let mine = updater()
+        mine.check()
+        mine.checkIfDue()
+        check("but not one that was asked for by hand", mine.isAsking, "")
     }
 
     static func run() -> Int32 {
@@ -698,5 +743,19 @@ final class RememberedSettings: UserDefaults {
     var kept: [String: Bool] = [:]
     override func bool(forKey name: String) -> Bool { kept[name] ?? false }
     override func set(_ value: Bool, forKey name: String) { kept[name] = value }
+}
+/// A network that takes every question and never answers. Nothing leaves the Mac.
+private final class NeverAnswers: URLProtocol {
+    /// How many questions were let go: given up on, or called off.
+    static var letGo = 0
+    static var network: URLSessionConfiguration {
+        let network = URLSessionConfiguration.ephemeral
+        network.protocolClasses = [NeverAnswers.self]
+        return network
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() { DispatchQueue.main.async { Self.letGo += 1 } }
 }
 #endif

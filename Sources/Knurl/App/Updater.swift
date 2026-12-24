@@ -26,11 +26,13 @@ final class Updater: ObservableObject {
     /// The version that is running. A build that was not made by the build script has none, and reads "dev".
     static let ownVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
 
-    /// Fetches GitHub's answer and hands it back on the main thread: the body of the reply, or nil for none.
-    typealias Ask = (@escaping (Data?) -> Void) -> Void
+    /// Takes a question to GitHub, and hands the answer to the errand on the main thread.
+    typealias Ask = (Errand) -> Void
 
     @Published private(set) var standing = UpdateCheck.Standing.unknown
-    @Published private(set) var isAsking = false
+    /// The question that is out, while one is.
+    @Published private var out: Errand?
+    var isAsking: Bool { out != nil }
     /// The last question got no answer that names a version.
     @Published private(set) var cameBackEmpty = false
     /// Called after any of the above changes, for what cannot observe this object.
@@ -73,24 +75,35 @@ final class Updater: ObservableObject {
         checkIfDue()
     }
 
-    /// Asks if the daily check is on and a day has gone by since the last question. Safe to call often.
+    /// Asks if the daily check is on and a day has gone by since the last question. If it is off, a daily question
+    /// that is still out is called off. Safe to call often.
     func checkIfDue() {
         refresh()
-        guard allowed(), UpdateCheck.isDue(lastAsked: asked, now: now()) else { return }
-        check()
+        guard allowed() else { return callOffDaily() }
+        guard UpdateCheck.isDue(lastAsked: asked, now: now()) else { return }
+        check(byHand: false)
+    }
+
+    /// It still counts as the day's question: whether it had reached GitHub already, nobody can tell.
+    private func callOffDaily() {
+        guard let errand = out, !errand.byHand else { return }
+        errand.callOff()
+        out = nil
+        onChange?()
     }
 
     /// Asks now, whatever the switch says. `done` hears whether GitHub named a version.
     /// A copy that cannot read its own version has nothing to compare an answer with, so it does not ask.
     func check(then done: ((Bool) -> Void)? = nil) {
+        check(byHand: true, then: done)
+    }
+
+    private func check(byHand: Bool, then done: ((Bool) -> Void)? = nil) {
         guard !isAsking, ReleaseVersion(running) != nil else {
             done?(false)
             return
         }
-        isAsking = true
-        asked = now()
-        onChange?()
-        ask { [weak self] answer in
+        let errand = Errand(byHand: byHand) { [weak self] answer in
             guard let self else { return }
             // Only a tag that reads as a version is kept. Anything else is no answer.
             let tag = answer.flatMap(UpdateCheck.tag(inLatestRelease:)).flatMap { ReleaseVersion($0) == nil ? nil : $0 }
@@ -99,10 +112,14 @@ final class Updater: ObservableObject {
                 answered = now()
             }
             cameBackEmpty = tag == nil
-            isAsking = false
+            out = nil
             if !refresh() { onChange?() }
             done?(tag != nil)
         }
+        out = errand
+        asked = now()
+        onChange?()
+        ask(errand)
     }
 
     func openDownloadPage() {
@@ -123,6 +140,34 @@ final class Updater: ObservableObject {
 // MARK: - The question
 
 extension Updater {
+    /// One question on its way to GitHub, until it is answered or called off.
+    final class Errand {
+        /// Somebody asked for it and is watching. If not, it is the daily one.
+        let byHand: Bool
+        /// Seconds the question may take in all, a wait for the network included. Choices of feel, not measured.
+        /// By hand five: short enough to sit through, and a Mac opened a moment ago still gets a little time to find
+        /// its network. The daily one may fall in the moment a Mac wakes, and nobody is waiting for it.
+        var patience: TimeInterval
+        /// Stops whatever is carrying the question. Set by what carries it.
+        var stop: () -> Void = {}
+        private var hear: ((Data?) -> Void)?
+
+        init(byHand: Bool, hear: @escaping (Data?) -> Void) {
+            self.byHand = byHand
+            patience = byHand ? 5 : 120
+            self.hear = hear
+        }
+
+        /// The body of the reply, or nil for none.
+        func answer(_ body: Data?) { hear?(body) }
+
+        /// No answer is heard after this, and a question that has not gone out yet never does.
+        func callOff() {
+            hear = nil
+            stop()
+        }
+    }
+
     /// The question, whole. Left alone, `URLSession` would add the macOS version and the user's languages; these
     /// fixed lines take their place, so every copy of Knurl asks in exactly the same words.
     static let question: URLRequest = {
@@ -133,26 +178,27 @@ extension Updater {
         return request
     }()
 
-    static func askGitHub(_ done: @escaping (Data?) -> Void) {
-        send(question, then: done)
+    static func askGitHub(_ errand: Errand) {
+        send(question, for: errand)
     }
 
     /// Sends one request and hands back the body of a 200 reply, on the main thread.
     /// No cookies, no cache and no saved credentials: nothing is carried from one question to the next.
-    static func send(_ request: URLRequest, then done: @escaping (Data?) -> Void) {
-        let quiet = URLSessionConfiguration.ephemeral
+    static func send(_ request: URLRequest, for errand: Errand, over quiet: URLSessionConfiguration = .ephemeral) {
         quiet.httpCookieStorage = nil
         quiet.httpShouldSetCookies = false
         quiet.urlCredentialStorage = nil
         quiet.urlCache = nil
         // A Mac that has just woken has no network for a moment. Waiting for it keeps the day's question from being lost.
         quiet.waitsForConnectivity = true
-        quiet.timeoutIntervalForResource = 120
+        quiet.timeoutIntervalForResource = errand.patience
         let session = URLSession(configuration: quiet, delegate: StaysWithTheHostAsked(), delegateQueue: nil)
-        session.dataTask(with: request) { data, response, _ in
+        let task = session.dataTask(with: request) { data, response, _ in
             let answer = (response as? HTTPURLResponse)?.statusCode == 200 ? data : nil
-            DispatchQueue.main.async { done(answer) }
-        }.resume()
+            DispatchQueue.main.async { errand.answer(answer) }
+        }
+        errand.stop = task.cancel
+        task.resume()
         session.finishTasksAndInvalidate()
     }
 }
@@ -178,7 +224,7 @@ extension Updater {
 extension Updater {
     /// Stands in for GitHub with an answer that names `tag` as the latest release, or with no answer at all.
     static func canned(_ tag: String?) -> Ask {
-        { done in done(tag.map { Data(#"{"tag_name":"\#($0)"}"#.utf8) }) }
+        { errand in errand.answer(tag.map { Data(#"{"tag_name":"\#($0)"}"#.utf8) }) }
     }
 
     /// A fixed state, for snapshots. It never asks GitHub and never saves.

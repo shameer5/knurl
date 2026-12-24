@@ -6,7 +6,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 
 ### Added
 
-- **An update check.** Once a day Knurl asks GitHub for the number of its newest version. The menu bar icon's menu has a row that reads Up to Date, or Update Available with the new number, and the icon carries a dot while an update waits. Settings shows a button under the trackpad drawing, and General has an Updates section with a switch that turns the daily check off. Updating is still done by hand: Knurl opens the release page and installs nothing.
+- **An update check.** Once a day Knurl asks GitHub for the number of its newest version. The menu bar icon's menu has a row that reads Up to Date, or Update Available with the new number, and the icon carries a dot while an update waits. Settings shows a button under the trackpad drawing, and General has an Updates section with a switch that turns the daily check off. With no network a check you ask for gives up after five seconds, and the daily one waits up to two minutes for the network to come back. Updating is still done by hand: Knurl opens the release page and installs nothing.
 - **The unlock password is checked before it is kept.** Settings asks this Mac whether the login password is right before keeping it, and keeps none that the Mac refuses. A slip used to show only at the lock screen, as a wrong password typed there twice.
 - **A glyph beside the password field** shows the letters in place of the dots, and hides them again. It is drawn like the glyphs beside each row in Settings.
 
