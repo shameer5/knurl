@@ -13,6 +13,8 @@ struct TrackpadView: View {
     var touches: [RawTouch] = []
     /// The slide in progress, if any: its strip fills to the level.
     var slide: TouchFeed.Slide?
+    /// The corners that are lit: tapped once and waiting, or just fired.
+    var corners: [PadCorner: CornerLight] = [:]
     /// Called with the zone that was clicked. Pass it to make zones clickable.
     var onPick: ((PadZone) -> Void)?
     /// A zone to mark from outside, such as the one whose settings row is under the pointer.
@@ -44,7 +46,7 @@ struct TrackpadView: View {
                         patch(corner, in: size, scale: scale)
                     }
                 } else {
-                    PadZones(style: style, settings: settings, size: size, scale: scale, slide: slide,
+                    PadZones(style: style, settings: settings, size: size, scale: scale, slide: slide, corners: corners,
                              isMarked: isMarked, showsInactiveZones: showsInactiveZones)
                 }
                 ForEach(touches.filter(\.isContact)) { touch in
@@ -58,7 +60,15 @@ struct TrackpadView: View {
                 }
             }
             .clipShape(rim)
-            .padSurface(in: rim)
+            .padSurface(in: rim) {
+                if style.isMuted {
+                    ForEach(PadCorner.allCases.filter { settings.enabled && settings[$0] != .none }, id: \.self) { corner in
+                        CornerClock(light: corners[corner]) { look in
+                            CornerGlow(corner: corner, side: settings.cornerSizeMM * scale, size: size, rim: rim, look: look)
+                        }
+                    }
+                }
+            }
             .overlay {
                 if style.reachesOut {
                     PadZones(style: style, settings: settings, size: size, scale: scale, slide: slide,

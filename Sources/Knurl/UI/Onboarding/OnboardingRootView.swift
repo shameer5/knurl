@@ -329,6 +329,14 @@ extension OnboardingRootView {
             Snapshot.Spec("onboarding-4-corners-granted", size: windowSize) {
                 scene(.corners, accessibility: true, events: [.cornerTriggered(.topRight)])
             },
+            // The first tap of a double tap, and a little after the second.
+            Snapshot.Spec("onboarding-4-corners-armed", size: windowSize) {
+                scene(.corners, accessibility: true, feed: .preview(corners: [.topRight: .armed(for: 0.45).held(after: 0.2)]))
+            },
+            Snapshot.Spec("onboarding-4-corners-fired", size: windowSize) {
+                scene(.corners, accessibility: true, feed: .preview(corners: [.topRight: .fired(calm: false).held(after: 0.3)]),
+                      events: [.cornerTriggered(.topRight)])
+            },
             Snapshot.Spec("onboarding-5-taps", size: windowSize) { scene(.taps) },
             // One double tap heard: its row ticks, and two of the six knocks a fit needs are in.
             Snapshot.Spec("onboarding-5-taps-on", size: windowSize) {

@@ -65,7 +65,7 @@ struct ConsoleTrackpad: View {
 
     var body: some View {
         TrackpadView(settings: store.settings, geometry: feed.geometry, touches: feed.touches,
-                     slide: feed.slide, showsInactiveZones: true)
+                     slide: feed.slide, corners: feed.corners, showsInactiveZones: true)
             .watchingTouches()
     }
 }

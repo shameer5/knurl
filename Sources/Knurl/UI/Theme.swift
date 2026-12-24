@@ -136,13 +136,17 @@ extension View {
     /// The surface of the trackpad drawing: a raised system fill with a hairline. The drawing is content, which is
     /// where Apple's guidelines keep Liquid Glass out, and on glass it read as an empty outline over the dark
     /// pane. `--glass-pad` shows it on glass in the dev build, for comparing.
-    @ViewBuilder func padSurface<S: InsettableShape>(in shape: S) -> some View {
+    ///
+    /// `light` lies on the fill, under everything the view draws, and may fall past the outline. It is kept out of both
+    /// shadows: the fill is nearly clear, so every layer inside one casts its own, and light would cast a grey smudge.
+    @ViewBuilder func padSurface<S: InsettableShape>(in shape: S, @ViewBuilder light: () -> some View = { EmptyView() }) -> some View {
         if #available(macOS 26.0, *), Theme.hasGlass, Theme.glassPad {
-            glassEffect(.regular, in: shape)
+            glassEffect(.regular, in: shape).background(content: light)
         } else {
-            background(Theme.Palette.surfaceRaised, in: shape)
-                .overlay(shape.strokeBorder(Theme.Palette.hairline, lineWidth: 1))
+            overlay(shape.strokeBorder(Theme.Palette.hairline, lineWidth: 1))
                 .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
+                .background(content: light)
+                .background { shape.fill(Theme.Palette.surfaceRaised).shadow(color: .black.opacity(0.14), radius: 12, y: 6) }
         }
     }
 

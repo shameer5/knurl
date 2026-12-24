@@ -158,7 +158,8 @@ extension SettingsRootView {
 
         @ViewBuilder private var pad: some View {
             let pad = TrackpadView(settings: store.settings, geometry: feed.geometry, touches: feed.touches,
-                                   slide: feed.slide, onPick: onPick, highlight: highlight, showsInactiveZones: true)
+                                   slide: feed.slide, corners: feed.corners, onPick: onPick, highlight: highlight,
+                                   showsInactiveZones: true)
             // Only the shared feed has a trackpad behind it; a preview feed shows what it was given.
             if feed === TouchFeed.shared { pad.watchingTouches() } else { pad }
         }
@@ -217,13 +218,14 @@ extension SettingsRootView {
         PopUpMenu.selfCheck()
         ShortcutsApp.selfCheck()
         func spec(_ name: String, tab: Tab = .gestures, accessibility: Bool = true,
-                  touches: [RawTouch] = [], slide: TouchFeed.Slide? = nil, pending: PendingChoice? = nil, height: CGFloat? = nil,
+                  touches: [RawTouch] = [], slide: TouchFeed.Slide? = nil, corners: [PadCorner: CornerLight] = [:],
+                  pending: PendingChoice? = nil, height: CGFloat? = nil,
                   taps: @escaping @autoclosure () -> PalmTapFeed = PalmTapFeed(), update: UpdateCheck.Standing = .upToDate,
                   _ change: @escaping (inout KnurlSettings) -> Void = { _ in }) -> Snapshot.Spec {
             Snapshot.Spec(name, size: CGSize(width: windowSize.width, height: height ?? windowSize.height)) {
                 var settings = KnurlSettings()
                 change(&settings)
-                return SettingsRootView(store: .preview(settings), feed: .preview(touches: touches, slide: slide),
+                return SettingsRootView(store: .preview(settings), feed: .preview(touches: touches, slide: slide, corners: corners),
                                         permissions: .preview(accessibility: accessibility),
                                         shortcuts: .preview(["Morning Routine", "Start Focus", "Toggle Dark Mode"]),
                                         taps: taps(), updater: .preview(update), tab: tab, pending: pending)
@@ -288,6 +290,9 @@ extension SettingsRootView {
             spec("settings-general", tab: .general, accessibility: false),
             spec("settings-general-granted", tab: .general),
             spec("settings-live-slide", touches: [finger(x: 0.97, y: 0.62)], slide: .init(edge: .right, target: .volume, level: 0.64)),
+            // The first tap of a double tap, and a little after the second.
+            spec("settings-live-corner-armed", corners: [.topRight: .armed(for: 0.45).held(after: 0.2)]),
+            spec("settings-live-corner-fired", corners: [.topRight: .fired(calm: false).held(after: 0.3)]),
             spec("settings-live-touch", tab: .feel, touches: [finger(x: 0.955, y: 0.4)]),
             spec("settings-off", tab: .general) { $0.enabled = false },
             spec("settings-update", update: newer),

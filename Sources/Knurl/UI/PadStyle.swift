@@ -710,10 +710,12 @@ struct PadZones: View {
     /// Points per millimetre.
     var scale: CGFloat
     var slide: TouchFeed.Slide?
+    var corners: [PadCorner: CornerLight] = [:]
     var isMarked: (PadZone) -> Bool
     var showsInactiveZones: Bool
     /// Draw only what lies past the rim, for a layer laid over the pad without its clip.
     var outside = false
+    @Environment(\.self) private var environment
 
     var body: some View {
         let shapes = PadShapes.shapes(style: style, size: size, scale: scale, settings: settings)
@@ -725,7 +727,11 @@ struct PadZones: View {
             }
             ForEach(PadCorner.allCases, id: \.self) { corner in
                 if let piece = shapes.corners[corner] {
-                    if style.isMuted { quietKey(corner, piece) } else { key(corner, piece) }
+                    if style.isMuted {
+                        CornerClock(light: corners[corner]) { quietKey(corner, piece, $0) }
+                    } else {
+                        key(corner, piece)
+                    }
                 }
             }
         }
@@ -827,16 +833,17 @@ struct PadZones: View {
         .animation(Theme.Motion.quick, value: marked)
     }
 
-    private func quietKey(_ corner: PadCorner, _ piece: PadShapes.Piece) -> some View {
+    private func quietKey(_ corner: PadCorner, _ piece: PadShapes.Piece, _ look: CornerLight.Look) -> some View {
         let action = settings[corner]
         let isOn = settings.enabled && action != .none
         let marked = isMarked(.corner(corner))
 
         return ZStack {
             if isOn {
-                if !outside { cornerWash(corner, piece, lit: marked) }
+                // What the corner shows at rest makes way for the light of a tap, which lies under it.
+                if !outside { cornerWash(corner, piece, lit: marked).opacity(1 - look.strength) }
                 if drawsSolid, !isWash { solid(piece, marked: marked, level: nil, along: nil) }
-                if !outside { quietGlyph(action.symbol, piece, lit: marked) }
+                if !outside { quietGlyph(action.symbol, piece, lit: marked, bloom: look.icon) }
             } else if showsInactiveZones, drawsSolid {
                 ghost(piece, marked: marked)
             }
@@ -890,12 +897,18 @@ struct PadZones: View {
         return path.fill(style: FillStyle(eoFill: true))
     }
 
-    private func quietGlyph(_ symbol: String, _ piece: PadShapes.Piece, lit: Bool) -> some View {
+    /// `bloom` takes the icon from its own colour through the accent (1) to white (2).
+    private func quietGlyph(_ symbol: String, _ piece: PadShapes.Piece, lit: Bool, bloom: Double = 0) -> some View {
         let frame = piece.glyphFrame(SymbolInk.size(of: symbol, at: piece.glyphSize))
+        var colour = lit ? Theme.Palette.accent : Theme.Palette.textSecondary
+        if bloom > 0 {
+            colour = colour.mixed(with: Theme.Palette.accent, by: min(1, bloom), in: environment)
+                .mixed(with: Theme.Palette.onAccent, by: max(0, bloom - 1), in: environment)
+        }
         // As text: drawn as an image, a glyph that stands alone can lose its colour in an offscreen snapshot.
         return Text(Image(systemName: symbol))
             .font(.system(size: piece.glyphSize, weight: .semibold))
-            .foregroundStyle(lit ? Theme.Palette.accent : Theme.Palette.textSecondary)
+            .foregroundStyle(colour)
             // A symbol sits a little below the middle of its line of text.
             .position(x: frame.midX, y: frame.midY - 0.024 * piece.glyphSize)
     }
@@ -972,15 +985,9 @@ struct PadZones: View {
     }
 
     private func fromCorner(_ corner: PadCorner, radius: CGFloat, _ color: Color) -> RadialGradient {
-        let centre: UnitPoint = switch corner {
-        case .topLeft: .topLeading
-        case .topRight: .topTrailing
-        case .bottomLeft: .bottomLeading
-        case .bottomRight: .bottomTrailing
-        }
         // From the rim's curve, which passes the pad's corner this far off.
         let rim = 0.45 * TrackpadView.rimRadiusMM * scale
-        return RadialGradient(gradient: falloff(color, depth: radius - rim), center: centre, startRadius: rim, endRadius: radius)
+        return RadialGradient(gradient: falloff(color, depth: radius - rim), center: corner.point, startRadius: rim, endRadius: radius)
     }
 
     /// Fades a strip in at one end and out at the other.
@@ -996,5 +1003,61 @@ struct PadZones: View {
             ? (UnitPoint(x: 0.5, y: frame.minY / size.height), UnitPoint(x: 0.5, y: frame.maxY / size.height))
             : (UnitPoint(x: frame.minX / size.width, y: 0.5), UnitPoint(x: frame.maxX / size.width, y: 0.5))
         return LinearGradient(stops: stops, startPoint: start, endPoint: end)
+    }
+}
+
+/// The light of a corner that was tapped: the website's, in the size the corner has here. It lies on the pad's
+/// surface, under everything else that is drawn there.
+struct CornerGlow<Rim: Shape>: View {
+    var corner: PadCorner
+    /// The corner's side, in points.
+    var side: CGFloat
+    /// The pad's size and outline.
+    var size: CGSize
+    var rim: Rim
+    var look: CornerLight.Look
+
+    var body: some View {
+        if look.strength > 0 {
+            let accent = Theme.Palette.accent
+            // Full in the pad's corner, and out at 1.7 times the corner's side.
+            Rectangle()
+                .fill(RadialGradient(stops: [.init(color: accent, location: 0), .init(color: accent.opacity(0.45), location: 0.43),
+                                             .init(color: accent.opacity(0), location: 1)],
+                                     center: corner.point, startRadius: 0, endRadius: 1.7 * side * look.size))
+                .clipShape(rim)
+                .opacity(look.strength)
+            // Around the tip, and past the rim. A blurred disc on the website, and here the bell such a disc blurs to:
+            // an offscreen picture draws no blur, and a gradient costs less. `reach` is three times the bell's width.
+            let reach = 0.78 * side, inward = 0.18 * side
+            Circle()
+                .fill(RadialGradient(stops: stride(from: 0, through: 1, by: 0.125).map {
+                    .init(color: accent.opacity(0.59 * exp(-4.5 * $0 * $0)), location: $0)
+                }, center: .center, startRadius: 0, endRadius: reach))
+                .frame(width: 2 * reach, height: 2 * reach)
+                .opacity(look.spill)
+                .position(x: abs(corner.point.x * size.width - inward), y: abs(corner.point.y * size.height - inward))
+        }
+    }
+}
+
+private extension PadCorner {
+    /// Where on the drawing the corner is.
+    var point: UnitPoint {
+        switch self {
+        case .topLeft: .topLeading
+        case .topRight: .topTrailing
+        case .bottomLeft: .bottomLeading
+        case .bottomRight: .bottomTrailing
+        }
+    }
+}
+
+private extension Color {
+    /// The colour part of the way to another one.
+    func mixed(with other: Color, by amount: Double, in environment: EnvironmentValues) -> Color {
+        let a = resolve(in: environment), b = other.resolve(in: environment), t = Float(amount)
+        return Color(Color.Resolved(red: a.red + (b.red - a.red) * t, green: a.green + (b.green - a.green) * t,
+                                    blue: a.blue + (b.blue - a.blue) * t, opacity: a.opacity + (b.opacity - a.opacity) * t))
     }
 }

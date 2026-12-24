@@ -21,7 +21,7 @@ struct PadStage: View {
                 : DemoFinger.Frame(touches: feed.touches, slide: feed.slide, readout: feed.slide)
             VStack(spacing: Theme.Space.l) {
                 TrackpadView(settings: demo ? demoSettings : settings, geometry: feed.geometry,
-                             touches: shown.touches, slide: shown.slide)
+                             touches: shown.touches, slide: shown.slide, corners: demo ? [:] : feed.corners)
                     .accessibilityValue(demo ? "A demonstration: a finger slides along each edge in turn"
                                              : "Shows your fingers as they touch the trackpad")
                 Readout(slide: shown.readout, idle: demo ? "" : "Live view of your trackpad")

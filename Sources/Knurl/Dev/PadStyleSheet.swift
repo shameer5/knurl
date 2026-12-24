@@ -12,7 +12,8 @@ import SwiftUI
 /// compare, at the ends of both sliders and with an edge wider than its corner; `pad-muted-use` has them in use,
 /// small and large, with zones off and with one marked; `pad-muted-detail` has each muted style at twice the width,
 /// at the smallest sizes and at large ones. `pad-pick`, `pad-pick-levels` and `pad-pick-detail` have only the four
-/// taken further: at rest, with a slide at three levels, and at twice the width.
+/// taken further: at rest, with a slide at three levels, and at twice the width. `pad-corner` follows the light of a
+/// double tap from moment to moment, with and without Reduce Motion, and `pad-corner-detail` shows it close.
 enum PadStyleSheet {
     /// The drawing's width in Settings, and the room left around it for its shadow.
     private static let padWidth: CGFloat = 292, margin: CGFloat = 24
@@ -28,6 +29,8 @@ enum PadStyleSheet {
         var settings = KnurlSettings()
         var slide: TouchFeed.Slide?
         var highlight: PadZone?
+        /// The light on the top-right corner, held at one moment.
+        var light: CornerLight?
         var showsInactiveZones = true
         /// Where a finger rests along the strip that is sliding, from its low end. nil for no finger.
         var finger: Double?
@@ -73,7 +76,8 @@ enum PadStyleSheet {
             touches = [RawTouch(id: 1, state: 4, x: x, y: y, size: 1, majorAxisMM: 9, minorAxisMM: 7)]
         }
         return TrackpadView(settings: scene.settings, geometry: geometry, touches: touches, slide: scene.slide,
-                            highlight: scene.highlight, showsInactiveZones: scene.showsInactiveZones, style: style)
+                            corners: scene.light.map { [.topRight: $0] } ?? [:], highlight: scene.highlight,
+                            showsInactiveZones: scene.showsInactiveZones, style: style)
             .frame(width: width)
             .frame(width: cell(width).width, height: cell(width).height)
             // Each picture says what it is, so a part of a sheet can be passed around on its own.
@@ -139,6 +143,13 @@ enum PadStyleSheet {
         return scene
     }
 
+    /// The top-right corner some time after the tap that fired it.
+    private static func fired(_ seconds: Double, calm: Bool = false) -> Scene {
+        Scene(title: String(format: "Fired %.2f s ago", seconds), light: .fired(calm: calm).held(after: seconds))
+    }
+
+    private static let armed = Scene(title: "Armed", light: .armed(for: 0.45).held(after: 0.2))
+
     private static var marking: Scene {
         var scene = allOn
         scene.title = "Default sizes · top edge marked"
@@ -164,7 +175,14 @@ enum PadStyleSheet {
         let rest = [allOn.sized(edge: 4, corner: 8), defaults, allOn.sized(edge: 14, corner: 25), off]
         let levels = [level(0.1), level(0.5), level(1), marking]
         let close = [allOn.sized(edge: 4, corner: 8), level(0.6)]
+        // Before the second tap; the moment of it; the bloom at its widest, settled, and on its way out.
+        let moments = [0, 0.09, 0.18, 0.48, 0.65, 0.9]
         return [
+            sheet("pad-corner", columns: ([resting, armed] + moments.map { fired($0) }).map(\.title),
+                  rows: [("glow", ([resting, armed] + moments.map { fired($0) }).map { (.glow, $0) }),
+                         ("reduced", ([resting, armed] + moments.map { fired($0, calm: true) }).map { (.glow, $0) })]),
+            sheet("pad-corner-detail", width: 2 * padWidth, columns: [armed, fired(0.18), fired(0.48)].map(\.title),
+                  rows: [("glow", [armed, fired(0.18), fired(0.48)].map { (.glow, $0) })]),
             sheet("pad-pick", columns: rest.map(\.title),
                   rows: picked.map { style in (style.rawValue, rest.map { (style, $0) }) }),
             sheet("pad-pick-levels", columns: levels.map(\.title),
