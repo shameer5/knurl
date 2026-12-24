@@ -30,7 +30,7 @@ Those two minutes cost little. Listening takes about 5 % of one efficiency core,
 ## What keeps the password out of the wrong place
 
 - Knurl types only while macOS says the Mac is locked and your own session has the screen, and checks again before every key.
-- The keys go straight to the lock screen's own process, where no other app can receive them. Only if that leaves the Mac locked for three seconds are they sent the way a keyboard sends them, never the other way round, and then only while the lock screen is in front.
+- The keys go straight to the lock screen's own process, where no other app can receive them. Knurl tells that process by where macOS keeps it, not by its name alone, which any app could give itself. Only if that leaves the Mac locked for three seconds are they sent the way a keyboard sends them, never the other way round, and then only while the lock screen is in front.
 - The Return that hands the password in follows a moment after it, once all of that has been asked again.
 - After a try that left the Mac locked, nothing more is typed until the Mac has been unlocked, so a wrong password is not typed over and over. Quitting Knurl does not lift that. One try may type the password twice, once each way, so a wrong password costs two failed attempts.
 - A try does not outlive a sleep of the Mac. If the Mac sleeps for more than half a second between the taps and the typing, nothing is typed when it wakes, and a password that was already typed is not followed by its Return.

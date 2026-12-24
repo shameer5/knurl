@@ -29,6 +29,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 ### Security
 
 - **Every build is signed with the hardened runtime.** 0.1.0 was not. A program running as you could start Knurl with code of its own inside it, and that code would have read the saved unlock password as Knurl does, with no question from the keychain. Measured on a MacBook Air (13-inch, M4) with macOS 26.5.2, on a stand-in program and a made-up keychain item: signed as 0.1.0 was, the inserted code read the item, and signed with the hardened runtime it never ran. If unlocking with a tap is on in your copy of 0.1.0, update.
+- **The password goes only to macOS's own lock screen.** Knurl told the lock screen's process by its name, which any app may give itself: an app on your Mac that did so could have been sent the password at the next triple tap. The process is now told by where macOS keeps it as well, in the system's sealed folder. Found by reading the code; no such app was seen.
 
 ## [0.1.0] - 2026-12-21
 

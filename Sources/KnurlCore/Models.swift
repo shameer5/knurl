@@ -389,3 +389,16 @@ extension String {
         }
     }
 }
+
+/// The program that draws the lock screen and takes the login password: macOS's own.
+public enum LockScreen {
+    public static let identifier = "com.apple.loginwindow"
+    /// Where macOS keeps it. The system's folder is sealed, so nothing else can be put in that place.
+    public static let executable = "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
+
+    /// Whether a running program is the lock screen. Its name is not enough: any app may call itself by that
+    /// name, and the password is typed to the program this says yes to. One whose place cannot be read is not it.
+    public static func isReal(identifier: String?, executable: String?) -> Bool {
+        identifier == Self.identifier && executable == Self.executable
+    }
+}

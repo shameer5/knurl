@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import KnurlCore
 import OpenDirectory
 import Security
 
@@ -24,17 +25,20 @@ enum Session {
         return (session?["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == true
     }
 
-    private static let lockScreenID = "com.apple.loginwindow"
+    private static func isLockScreen(_ app: NSRunningApplication?) -> Bool {
+        LockScreen.isReal(identifier: app?.bundleIdentifier, executable: app?.executableURL?.path)
+    }
 
-    /// The process that draws the lock screen and takes the password.
+    /// The process that draws the lock screen and takes the password: macOS's own, told by where it is kept as
+    /// well as by its name. An app that only calls itself the lock screen is passed over.
     static var lockScreenProcess: pid_t? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: lockScreenID).first?.processIdentifier
+        NSRunningApplication.runningApplications(withBundleIdentifier: LockScreen.identifier).first(where: isLockScreen)?.processIdentifier
     }
 
     /// Whether keys from a keyboard would go to the lock screen right now. For a moment after the Mac locks
     /// they still go to the app that was in front.
     static var lockScreenIsInFront: Bool {
-        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == lockScreenID
+        isLockScreen(NSWorkspace.shared.frontmostApplication)
     }
 
     private static var activity = IOPMAssertionID(0)

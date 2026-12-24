@@ -359,6 +359,9 @@ enum SelfTest {
             // Unlocking with a tap. Nothing here locks the screen or types: only what can be checked without doing either.
             check("the lock screen is not up, and the Mac knows it", !Session.isLocked)
             check("this user has the screen, and the Mac knows that too", Session.isOnScreen)
+            // It runs whether the Mac is locked or not. Found by where macOS keeps it, not by its name alone.
+            check("the lock screen's own process is found, and an app in front that is not it is not taken for it",
+                  Session.lockScreenProcess != nil && !Session.lockScreenIsInFront, "pid \(Session.lockScreenProcess ?? 0)")
             // What a failed try leaves behind. Settings that live in memory stand in for the saved ones, so that
             // nothing is written anywhere; each new Unlocker is Knurl opened again.
             let own = RememberedSettings()
