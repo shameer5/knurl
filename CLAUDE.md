@@ -13,7 +13,7 @@ A macOS menu-bar app. The edges of a MacBook trackpad are sliders, its corners a
 | `Tests/KnurlCoreTests` | Swift Testing suites for `KnurlCore` |
 | `Scripts` | Test, build, package, icon, README pictures |
 | `docs` | What the app does and why. Reference, not instructions |
-| `Resources` | The app icon |
+| `Resources` | The app icon and the picture behind the disk image's window |
 
 `dist/`, `.build/` and `notes/` are working folders and are not in the repository.
 

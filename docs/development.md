@@ -15,11 +15,12 @@ Knurl is a Swift package with no dependencies. The Xcode Command Line Tools (`xc
 
 The scripts can be run from any directory. Start the app with `open dist/Knurl.app`. It has no Dock icon: look for the trackpad glyph in the menu bar.
 
-- The version comes from the `VERSION` file. The bundle identifier defaults to `com.shameer.knurl`; set `BUNDLE_ID` to change it.
+- The version comes from the `VERSION` file. The bundle identifier defaults to `com.shameer.knurl`; set `BUNDLE_ID` to change it. `make-dmg.sh` takes neither on trust: a release carries `com.shameer.knurl` whatever the shell says, and the script stops on a `VERSION` file that holds no version.
 - The dev build is a separate app with its own bundle identifier (`<bundle id>.dev`), so its settings and permissions stay apart from the release app.
 - `./Scripts/build-app.sh --universal` builds arm64 and x86_64 separately and joins them with `lipo`. The default is the architecture of the Mac you build on. The x86_64 half has not been run on an Intel Mac.
 - The release build searches its binary for nine strings that only the developer tools carry, and fails if it finds one. `Scripts/build-app.sh` lists them.
 - The icon is drawn in code. `swift Scripts/make-icon.swift` rewrites `Resources/AppIcon.icns`.
+- The picture behind the disk image's window is drawn in code as well. `swift Scripts/make-dmg-background.swift` rewrites `Resources/dmg-background.png` and its `@2x` twin. The window's size and the places of the two icons over the picture are in `Scripts/dmg-window.swift`, which writes them into the image without opening Finder.
 - `swift test` on its own cannot find Swift Testing when only the Command Line Tools are installed. `Scripts/test.sh` points it at the copy inside them.
 - The same tests, and the release build with its check for developer tools, run on GitHub for every pull request and every push to `main` that touches code: `.github/workflows/tests.yml`, on a macOS 26 runner. Pages alone start no run.
 
@@ -95,7 +96,7 @@ The script needs Pillow (`pip install pillow`). It renders the views off screen 
 1. Set the new version in `VERSION` and add its section to [CHANGELOG.md](../CHANGELOG.md).
 2. Change the file name in the README's Install section to match.
 3. Run `./Scripts/test.sh`, and `--selftest --quiet` from a dev build.
-4. From a clean clone, run `./Scripts/make-dmg.sh`. It builds the release app and signs it ad-hoc, whatever your keychain holds: set `SIGN_ID` to sign a release with an identity. It packs only the app it has just built: if one is already in `dist`, it stops and packs nothing. The script ends by naming how the app is signed and the tag to use.
+4. From a clean clone, run `./Scripts/make-dmg.sh`. It builds the release app and signs it ad-hoc, whatever your keychain holds: set `SIGN_ID` to sign a release with an identity. It packs only the app it has just built: if one is already in `dist`, it stops and packs nothing. It then mounts the finished image where Finder does not show it and reads it back: what is on it, that the app is the one it built, and that the system finds the window's picture. An image that fails is removed. The script ends by naming the app's identifier, how it is signed, and the tag to use.
 5. Tag the commit `v<version>` and attach `dist/Knurl-<version>.dmg` to a GitHub release with that section of the changelog as its notes. Links in the changelog are written out in full for that: in a release's notes GitHub resolves none that are relative.
 
 Every installed copy reads that tag to learn whether it is behind, so the tag has to be the version: `v0.2.0` or `0.2.0`. Publish a beta as a pre-release. GitHub then leaves it out of the latest release, and Knurl would not offer a version with a hyphen in its name anyway.
