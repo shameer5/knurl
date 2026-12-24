@@ -140,6 +140,10 @@ extension SettingsRootView {
         @State private var shown: Bool
         @State private var refusal: Refusal?
         @State private var checking = false
+        /// Whether Cancel was pressed. The Mac's answer looks here before anything is saved, and it can come when
+        /// the sheet has gone and its state with it, so this is held by reference.
+        @State private var cancelled = Cancelled()
+        private final class Cancelled { var isSet = false }
         /// Which of the two fields has the keyboard: the one for letters (true) or the one for dots (false). They
         /// take turns, and each has its own name here, so that asking for the keyboard always moves it. With one
         /// name for both, the dots did not get it back when the letters were hidden.
@@ -213,10 +217,12 @@ extension SettingsRootView {
                         Text("Checking…").foregroundStyle(.secondary)
                     }
                     Spacer()
-                    // Not while the Mac is still being asked: its answer would switch on what had just been cancelled.
-                    Button("Cancel", role: .cancel) { done(false) }
-                        .keyboardShortcut(.cancelAction)
-                        .disabled(checking)
+                    // Also while the Mac is still being asked: its answer is then thrown away.
+                    Button("Cancel", role: .cancel) {
+                        cancelled.isSet = true
+                        done(false)
+                    }
+                    .keyboardShortcut(.cancelAction)
                     Button("Turn On", action: turnOn)
                         .keyboardShortcut(.defaultAction)
                         .disabled(password.isEmpty || checking)
@@ -224,6 +230,9 @@ extension SettingsRootView {
             }
             .padding(20)
             .frame(width: 440)
+            // Only Cancel closes the sheet, so that an answer still on its way always hears of it. Left to itself,
+            // macOS also closes a sheet on Escape without pressing Cancel.
+            .interactiveDismissDisabled()
             .onChange(of: password) { refusal = nil }
             .onChange(of: typing) { was, now in handOver(from: was, to: now) }
         }
@@ -232,12 +241,13 @@ extension SettingsRootView {
         /// otherwise show only at the lock screen, as a wrong password typed there.
         private func turnOn() {
             guard !password.isEmpty, !checking else { return }
-            let (typed, check) = (password, check)
+            let (typed, check, cancelled) = (password, check, cancelled)
             (checking, refusal) = (true, nil)
             // The Mac takes a moment over a password, and longer over a wrong one.
             DispatchQueue.global(qos: .userInitiated).async {
                 let verdict = check(typed)
                 DispatchQueue.main.async {
+                    guard !cancelled.isSet else { return }
                     checking = false
                     switch LoginPassword.keep(typed, judged: verdict, savedBy: save) {
                     case .kept: done(true)
