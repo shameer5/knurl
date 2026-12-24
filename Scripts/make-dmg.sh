@@ -1,9 +1,12 @@
 #!/bin/bash
 # Packs the release app into dist/Knurl-<version>.dmg: the app beside a link to /Applications.
 #
-#   ./Scripts/make-dmg.sh
+#   ./Scripts/make-dmg.sh               builds the release app and packs it
+#   ./Scripts/make-dmg.sh --universal   the same, with arm64 + x86_64 in one binary
 #
-# Builds dist/Knurl.app first if it is missing. The image is not notarized (that needs a paid Apple
+# Only an app that this run built is packed. If dist/Knurl.app is already there the script stops: an app it
+# did not build could be an older version, a dev build under the release's name, or one signed as no release
+# is, and no set of checks on it would be complete. The image is not notarized (that needs a paid Apple
 # Developer ID), so Gatekeeper blocks the first open of a downloaded copy; the README says what to do.
 #
 #   SIGN_ID     code-signing identity for the app inside. Default "-" (ad-hoc), whatever the keychain holds:
@@ -13,16 +16,19 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-APP="$ROOT/dist/Knurl.app"
-if [[ ! -d "$APP" ]]; then SIGN_ID="${SIGN_ID:--}" "$ROOT/Scripts/build-app.sh"; fi
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--universal" ) ]]; then
+    echo "usage: ./Scripts/make-dmg.sh [--universal]" >&2
+    exit 2
+fi
 
-# An app that was already there may have been built for yourself, and signed with your own certificate.
-SIGNER="$(codesign --display --verbose=2 "$APP" 2>&1 | sed -n 's/^Authority=//p' | sed -n 1p)"
-if [[ -n "$SIGNER" && "${SIGN_ID:--}" == "-" ]]; then
-    echo "make-dmg: $APP is signed with \"$SIGNER\", and a release is ad-hoc unless SIGN_ID names an identity." >&2
-    echo "make-dmg: remove it and run this again, or set SIGN_ID. Nothing was packed." >&2
+APP="$ROOT/dist/Knurl.app"
+if [[ -e "$APP" || -L "$APP" ]]; then
+    echo "make-dmg: $APP is already there, and only an app that this run built is packed." >&2
+    echo "make-dmg: remove it and run this again. Nothing was packed." >&2
     exit 1
 fi
+SIGN_ID="${SIGN_ID:--}" "$ROOT/Scripts/build-app.sh" ${1:+"$1"}
+SIGNER="$(codesign --display --verbose=2 "$APP" 2>&1 | sed -n 's/^Authority=//p' | sed -n 1p)"
 
 VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
 DMG="$ROOT/dist/Knurl-$VERSION.dmg"
