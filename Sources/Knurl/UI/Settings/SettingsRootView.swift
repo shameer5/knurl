@@ -259,6 +259,15 @@ extension SettingsRootView {
                 $0.palmTaps = true
                 $0.palmUnlock = true
             },
+            // The pane by itself, after Knurl has removed a password it could not read: see the caption under the switch.
+            Snapshot.Spec("settings-palm-password-removed", size: CGSize(width: windowSize.width - 340, height: 1100)) {
+                let settings = SettingsStore.preview(), marks = RememberedSettings()
+                settings.settings.palmTaps = true
+                marks.kept = ["unlockPasswordRemoved": true]
+                return GesturesPane(store: settings, permissions: .preview(accessibility: true), shortcuts: .preview([]),
+                                    hovered: .constant(nil), pending: .constant(nil), choose: { _, _ in }, taps: PalmTapFeed(),
+                                    unlocker: Unlocker(defaults: marks))
+            },
             Snapshot.Spec("settings-unlock-sheet", size: CGSize(width: 440, height: 280)) {
                 UnlockSheet(done: { _ in }, save: { _ in true }).background(Theme.Palette.background)
             },

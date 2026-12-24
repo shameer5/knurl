@@ -420,6 +420,40 @@ enum SelfTest {
                 print("SKIP  a password another build saved: the security tool would not make one")
             }
 
+            // What Knurl does about such a password when it opens and when it hears three taps. The same made-up word
+            // under the same name, with settings that are written nowhere.
+            var on = KnurlSettings()
+            (on.palmTaps, on.palmUnlock) = (true, true)
+            let unlocking = SettingsStore.preview(on), marks = RememberedSettings()
+            func look() { Unlocker(defaults: marks).removeUnreadable(in: service, of: unlocking) }
+            /// Whether Settings says that a password was removed. A new Unlocker is Knurl opened again.
+            func isTold() -> Bool { Unlocker(defaults: marks).removedPassword }
+            look()
+            check("with no password saved, unlocking is left as it is", unlocking.settings.palmUnlock && !isTold())
+            LoginPassword.save(word, in: service)
+            look()
+            check("a password that this copy saved is left alone, and unlocking stays on",
+                  LoginPassword.read(from: service) == word && unlocking.settings.palmUnlock && !isTold())
+            LoginPassword.forget(in: service)
+            if savedByAnotherProgram() {
+                look()
+                check("one that another build saved is removed, and unlocking is switched off",
+                      !LoginPassword.isSaved(in: service) && !unlocking.settings.palmUnlock)
+                // As every start with unlocking off does.
+                Unlocker(defaults: marks).startOver()
+                check("Settings says so, and still does after Knurl is opened again", isTold())
+                Unlocker(defaults: marks).switchedOn()
+                check("until unlocking is switched on again", !isTold())
+                // With unlocking off the app removes whatever is left behind by itself, and there is nothing to say.
+                let leftBehind = savedByAnotherProgram()
+                look()
+                check("with unlocking off this path leaves one alone and says nothing",
+                      leftBehind && LoginPassword.isSaved(in: service) && !isTold())
+                LoginPassword.forget(in: service)
+            } else {
+                print("SKIP  removing a password another build saved: the security tool would not make one")
+            }
+
             // The password is checked when it is typed into Settings. Nothing here asks this Mac about anybody's
             // real password: a user this Mac does not have stands in for a record that is missing, and made-up
             // answers stand in for the Mac's own.
@@ -659,8 +693,8 @@ enum SelfTest {
         return failures == 0 ? 0 : 1
     }
 }
-/// Settings kept in memory only, for checks that must leave nothing behind.
-private final class RememberedSettings: UserDefaults {
+/// Settings kept in memory only, for checks and snapshots that must leave nothing behind.
+final class RememberedSettings: UserDefaults {
     var kept: [String: Bool] = [:]
     override func bool(forKey name: String) -> Bool { kept[name] ?? false }
     override func set(_ value: Bool, forKey name: String) { kept[name] = value }

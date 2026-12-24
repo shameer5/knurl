@@ -72,7 +72,7 @@ enum Session {
 /// this one, reads it without the user being asked. Any build can remove it and save a new one.
 enum LoginPassword {
     // A copy run outside an app bundle gets a name of its own: it must not find, and so remove, the real app's item.
-    private static let service = (Bundle.main.bundleIdentifier ?? "com.shameer.knurl.unbundled") + ".unlock"
+    fileprivate static let service = (Bundle.main.bundleIdentifier ?? "com.shameer.knurl.unbundled") + ".unlock"
 
     private static func query(_ service: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: NSUserName()]
@@ -104,19 +104,26 @@ enum LoginPassword {
             guard status != errSecSuccess, status != errSecItemNotFound else { return }
             // An item that an earlier build saved is not this build's to delete by asking for it: macOS answers
             // errSecInvalidOwnerEdit, as measured with a made-up item. Deleting it by reference is allowed.
-            var item = query(service)
-            item[kSecReturnRef] = true
-            item[kSecMatchLimit] = kSecMatchLimitOne
-            var found: CFTypeRef?
-            guard SecItemCopyMatching(item as CFDictionary, &found) == errSecSuccess, let found else { return }
-            let removed = keychain.delete(found)
+            guard let item = reference(to: service) else { return }
+            let removed = keychain.delete(item)
             if removed != errSecSuccess { Log.add(.app, "the keychain would not remove the password: \(removed) after \(status)") }
         }
     }
 
+    /// The item itself, and not the password in it.
+    private static func reference(to service: String) -> CFTypeRef? {
+        var item = query(service)
+        item[kSecReturnRef] = true
+        item[kSecMatchLimit] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        return SecItemCopyMatching(item as CFDictionary, &found) == errSecSuccess ? found : nil
+    }
+
     /// nil if there is none, or if the keychain would first have to ask the user. It is never allowed to ask:
     /// at the lock screen nobody could see the question, and the app would wait on it for ever.
-    static func read(from service: String = service) -> String? {
+    static func read(from service: String = service) -> String? { ask(for: service).password }
+
+    private static func ask(for service: String) -> (status: OSStatus, password: String?) {
         (Legacy.self as any SilentKeychain.Type).withoutAsking {
             var item = query(service)
             item[kSecReturnData] = true
@@ -125,10 +132,27 @@ enum LoginPassword {
             let status = SecItemCopyMatching(item as CFDictionary, &result)
             guard status == errSecSuccess, let data = result as? Data else {
                 if status != errSecItemNotFound { Log.add(.app, "the keychain would not give the password: \(status)") }
-                return nil
+                return (status, nil)
             }
-            return String(data: data, encoding: .utf8)
+            return (status, String(data: data, encoding: .utf8))
         }
+    }
+
+    /// Removes a password that another copy of Knurl saved, which this one can never read. True once it is gone.
+    /// Whatever else keeps a password from being read leaves it where it is: `SavedPassword` has the rule.
+    static func removeUnreadable(in service: String = service) -> Bool {
+        // The keychain is asked whether it is unlocked on both sides of the read. One that was locked in between
+        // refused a password that may well be this copy's own.
+        guard isUnlocked(service) == true,
+              SavedPassword.isAnotherCopys(status: ask(for: service).status, keychainUnlocked: isUnlocked(service)) else { return false }
+        forget(in: service)
+        return !isSaved(in: service)
+    }
+
+    /// Whether the keychain that holds the password is unlocked. nil if there is none, or if it does not say.
+    private static func isUnlocked(_ service: String) -> Bool? {
+        let keychain = Legacy.self as any SilentKeychain.Type
+        return keychain.withoutAsking { reference(to: service).flatMap(keychain.isUnlocked) }
     }
 }
 
@@ -182,6 +206,8 @@ extension LoginPassword {
 private protocol SilentKeychain {
     static func withoutAsking<T>(_ body: () -> T) -> T
     static func delete(_ item: CFTypeRef) -> OSStatus
+    /// Whether the keychain that holds `item` is unlocked. nil if it does not say.
+    static func isUnlocked(around item: CFTypeRef) -> Bool?
 }
 
 private enum Legacy: SilentKeychain {
@@ -198,6 +224,15 @@ private enum Legacy: SilentKeychain {
     static func delete(_ item: CFTypeRef) -> OSStatus {
         guard CFGetTypeID(item) == SecKeychainItemGetTypeID() else { return errSecParam }
         return SecKeychainItemDelete(item as! SecKeychainItem)
+    }
+
+    @available(macOS, deprecated: 10.10)
+    static func isUnlocked(around item: CFTypeRef) -> Bool? {
+        var keychain: SecKeychain?, status = SecKeychainStatus()
+        guard CFGetTypeID(item) == SecKeychainItemGetTypeID(),
+              SecKeychainItemCopyKeychain(item as! SecKeychainItem, &keychain) == errSecSuccess, let keychain,
+              SecKeychainGetStatus(keychain, &status) == errSecSuccess else { return nil }
+        return status & kSecUnlockStateStatus != 0
     }
 }
 
@@ -218,7 +253,7 @@ final class Unlocker: ObservableObject {
         case lockScreen, keyboard
     }
 
-    private static let failedKey = "unlockLastFailed", spentKey = "unlockSpent"
+    private static let failedKey = "unlockLastFailed", spentKey = "unlockSpent", removedKey = "unlockPasswordRemoved"
     /// How long the lock screen gets to let the user in before a try counts as failed, in seconds. Too short, and
     /// a slow Mac is sent the password a second time while it is still checking the first. A dark display gets as
     /// long to light up.
@@ -231,6 +266,11 @@ final class Unlocker: ObservableObject {
     private let defaults: UserDefaults
     /// The last try left the Mac locked. Settings says so, since nobody saw it happen.
     @Published private(set) var lastFailed: Bool
+    /// Knurl removed a password that it could not read, and switched unlocking off. Settings says so until
+    /// unlocking is switched on again.
+    @Published private(set) var removedPassword: Bool {
+        didSet { defaults.set(removedPassword, forKey: Self.removedKey) }
+    }
     /// A try left the Mac locked, and it has not been seen unlocked since. Nothing is typed meanwhile.
     private(set) var isSpent: Bool {
         didSet { defaults.set(isSpent, forKey: Self.spentKey) }
@@ -253,6 +293,7 @@ final class Unlocker: ObservableObject {
         self.defaults = defaults
         lastFailed = defaults.bool(forKey: Self.failedKey)
         isSpent = defaults.bool(forKey: Self.spentKey)
+        removedPassword = defaults.bool(forKey: Self.removedKey)
     }
 
     /// Starts watching the lock screen come and go. Call once at launch.
@@ -278,6 +319,24 @@ final class Unlocker: ObservableObject {
     func startOver() {
         seenUnlocked()
         note(failed: false)
+    }
+
+    /// Removes the saved password if another copy of Knurl saved it, and switches unlocking off with it, since this
+    /// copy has nothing to type then. Called when Knurl opens and when three taps find no password that can be read.
+    func removeUnreadable(in service: String = LoginPassword.service, of store: SettingsStore = .shared) {
+        #if DEBUG
+        // `--spare` runs this copy beside one that must not be touched, and the password may be that one's.
+        if CommandLine.arguments.contains("--spare") { return }
+        #endif
+        guard store.settings.palmUnlock, LoginPassword.removeUnreadable(in: service) else { return }
+        store.settings.palmUnlock = false
+        removedPassword = true
+        Log.add(.action, "unlock: removed a saved password that this copy of Knurl cannot read, and switched unlocking off")
+    }
+
+    /// Unlocking is on, so there is a password again, and nothing left to say about the one that was removed.
+    func switchedOn() {
+        if removedPassword { removedPassword = false }
     }
 
     /// A try is over and the Mac is still locked. If anything was typed, that was the one try for this lock.
@@ -309,7 +368,8 @@ final class Unlocker: ObservableObject {
         }
         guard let password = LoginPassword.read(), !password.isEmpty else {
             Log.add(.action, "unlock: no password that this copy of Knurl can read")
-            return note(failed: true)
+            note(failed: true)
+            return removeUnreadable()
         }
         busy = true
         asleepBefore = Session.timeAsleep

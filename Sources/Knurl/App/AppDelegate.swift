@@ -62,6 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.add(.app, "launched; Accessibility access: \(AXIsProcessTrusted())")
         takeOver()
         Unlocker.shared.watch()
+        // Before anything goes by the settings, since it may switch unlocking off.
+        Unlocker.shared.removeUnreadable()
 
         MultitouchBridge.shared.onEvents = { GestureRouter.shared.handle($0) }
         apply(store.settings)
@@ -130,5 +132,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Unlocker.shared.startOver()
         }
         unlockWasOn = settings.palmUnlock
+        if settings.palmUnlock { Unlocker.shared.switchedOn() }
     }
 }

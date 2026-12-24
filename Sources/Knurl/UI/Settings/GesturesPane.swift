@@ -133,6 +133,9 @@ extension SettingsRootView {
         }
 
         private var unlockCaption: String {
+            if !store.settings.palmUnlock, unlocker.removedPassword {
+                return "Knurl removed a saved password it could no longer read. Switch this on to enter it again."
+            }
             if store.settings.palmUnlock, !permissions.accessibility {
                 return "Typing the password needs Accessibility access. Grant it under General."
             }
