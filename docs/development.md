@@ -41,7 +41,7 @@ These exist only in dev builds, compiled behind `#if DEBUG`. Most of their code 
 - **What has the keyboard.** `--focus [seconds]` watches the app in front for a minute, or for as long as it is told, and writes down every change in what it says has the keyboard, if it is one of the apps with seek keys: the kinds of things and nothing else, the names under which it keeps the display lit, and whether a slide would press a key. It presses none. Asking is what makes a browser describe its pages, so what it finds is what a slide finds. It is in `~/Library/Logs/Knurl/focus.txt` too. Open it like the one before, which gives it the dev build's Accessibility access. No check runs it.
 - **Trying a look.** `--glass-pad` puts the trackpad drawing on Liquid Glass. The app draws the trackpad's zones as `glow`; `--pad-style <name>` draws them in one of the fourteen other styles that were tried, and `--snapshot <folder> pad-` renders them side by side.
 - **Glossary.** The project's vocabulary, and the measurements behind the rules for taps, are in `Sources/Knurl/Dev/Glossary.swift`. The debug console shows them, and `--glossary` prints them as Markdown.
-- **Pretending an update.** `--pretend-update 0.2.0` starts the app with every update check answered by that version, so the menu row, the dot on the icon and the button in Settings can be seen as they will be when it is out. GitHub is not asked, and nothing is saved.
+- **Pretending an update.** `--pretend-update 9.0.0` starts the app with every update check answered by that version, so the menu row, the dot on the icon and the button in Settings can be seen as they will be when it is out. GitHub is not asked, and nothing is saved.
 - **One thing at a time.** `--show settings`, `tour`, `fit`, `taps`, `console` or `meter` starts the app with only that on screen, for looking at a design change. `fit` is the tour opened at its hand-fitting page, `taps` at its page for taps beside the trackpad.
 
 ```sh
@@ -59,7 +59,7 @@ open -W -n "dist/Knurl Dev.app" --args --players; cat ~/Library/Logs/Knurl/playe
 open -W -n "dist/Knurl Dev.app" --args --nudge spotify; cat ~/Library/Logs/Knurl/players.txt    # back five seconds and forward again
 open -W -n "dist/Knurl Dev.app" --args --focus 60; cat ~/Library/Logs/Knurl/focus.txt           # what has the keyboard in a browser, while you click about in it
 open "dist/Knurl Dev.app" --args --show meter   # the level meter, left up until the next slide ends
-open "dist/Knurl Dev.app" --args --pretend-update 0.2.0   # as if 0.2.0 were out; GitHub is not asked
+open "dist/Knurl Dev.app" --args --pretend-update 9.0.0   # as if 9.0.0 were out; GitHub is not asked
 ```
 
 A copy of Knurl that is opened asks every other copy to quit, because two would handle every gesture twice. `--snapshot`, `--glossary` and `--selftest --quiet` are safe beside a running copy. The full `--selftest` stops the motion sensor, which a running copy shares.

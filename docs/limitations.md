@@ -1,6 +1,6 @@
 # Limitations
 
-Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch, M4) on macOS 26. This page lists what is known not to work, and then what nobody has proven yet.
+Knurl is early: version 0.2.0, built and used on one Mac, a MacBook Air (13-inch, M4) on macOS 26. This page lists what is known not to work, and then what nobody has proven yet.
 
 ## Known limits
 

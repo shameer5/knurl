@@ -110,7 +110,7 @@ Corners and taps on the case have rules of their own, and one gesture never runs
 
 ## Install
 
-1. Download `Knurl-0.1.0.dmg` from the [latest release](https://github.com/shameer5/knurl/releases/latest). It is built for Apple silicon.
+1. Download `Knurl-0.2.0.dmg` from the [latest release](https://github.com/shameer5/knurl/releases/latest). It is built for Apple silicon.
 2. Drag Knurl to Applications and open it. It has no Dock icon: look for the trackpad glyph in the menu bar. A short tour starts the first time.
 3. The disk image is not notarized, because notarization needs a paid Apple Developer ID, so Gatekeeper blocks the first launch. To allow it:
    - macOS 14: right-click the app and choose Open.
@@ -180,7 +180,7 @@ The pictures on this page are drawn by the app itself, off screen, where Liquid 
 
 ## Status and limits
 
-Version 0.1.0, and early. Knurl has been built and used on one Mac so far: a MacBook Air (13-inch, M4) on macOS 26.
+Version 0.2.0, and early. Knurl has been built and used on one Mac so far: a MacBook Air (13-inch, M4) on macOS 26.
 
 - **Private frameworks.** Touches, haptics, display brightness, the keyboard backlight and the overlay in front of the lock screen come from frameworks Apple does not document. Knurl therefore cannot go on the Mac App Store, and a macOS update may break it.
 - **Not notarized, not sandboxed.** Releases from 0.2.0 on are signed with the project's own certificate, not one of Apple's. 0.1.0 is ad-hoc signed.
