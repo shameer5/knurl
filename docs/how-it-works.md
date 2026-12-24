@@ -50,7 +50,7 @@ Every number in them was measured, on one MacBook Air (13-inch, M4) lying on a d
 - `DDCMessage` in `KnurlCore` builds and checks the bytes a monitor is sent and answers with.
 - `TickGate` in `KnurlCore` decides when a slide ticks: once for each tenth it crosses and once on reaching either end.
 - `ShortcutsApp` lists and runs shortcuts through `/usr/bin/shortcuts`.
-- `Unlock` keeps the login password in the keychain and types it at the lock screen. [Unlocking with a tap](unlock.md) covers it.
+- `Unlock` keeps the login password in the keychain and types it at the lock screen. When Knurl opens with unlocking on, and when three taps find a password that cannot be read, it removes one that another copy of Knurl saved and switches unlocking off. `SavedPassword` in `KnurlCore` decides whether another copy saved it: only if the keychain refuses it (`errSecAuthFailed`) and says that it is unlocked. [Unlocking with a tap](unlock.md) covers it.
 - `Updater` asks GitHub once a day for the newest version's number, and `UpdateCheck` in `KnurlCore` decides what the answer means: which version is newer, when to ask again, and when Knurl may still say it is up to date. A pre-release is never offered.
 
 ## What keeps it from firing by accident

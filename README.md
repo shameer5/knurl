@@ -121,7 +121,7 @@ An app you [build yourself](#build-it-yourself) opens without that step.
 
 When a newer version is out, the menu bar icon gets a dot and its menu reads Update Available. A click opens the release page. Download the new disk image and replace the app in Applications: Knurl installs nothing by itself.
 
-Releases are ad-hoc signed, so macOS takes each version for a new app. After an update Gatekeeper asks as it did the first time, Accessibility has to be granted again (Settings, General, **Grant access** clears the old entry and asks afresh), and unlocking with a tap needs its password typed in again.
+Releases are ad-hoc signed, so macOS takes each version for a new app. After an update Gatekeeper asks as it did the first time, Accessibility has to be granted again (Settings, General, **Grant access** clears the old entry and asks afresh), and unlocking with a tap has to be switched on again, which asks for the password: the new version cannot read the one that the old version saved, so it removes it and switches unlocking off.
 
 ## Permissions and privacy
 
@@ -129,7 +129,7 @@ Releases are ad-hoc signed, so macOS takes each version for a new app. After an 
 - **Accessibility** (System Settings, Privacy & Security, Accessibility) is asked for three things: to keep a click in a corner from also clicking whatever is under the pointer, to send media keys and keyboard shortcuts, and to type the password when unlocking with a tap is on.
 - **Nothing else.** The edge sliders, both mute actions, Open App and Run Shortcut need no permission. What a shortcut itself may do is decided in the Shortcuts app, not by Knurl.
 - **The motion sensor** is switched on only while taps beside the trackpad are on, and off while the screen sleeps. With unlocking on, it stays on for two minutes after the screen goes dark at the lock screen. What it reads goes through the detector and is gone: nothing is stored. Vibration beside a keyboard can give away what is typed, which is why. The developer build can write samples to a file when asked, and keeps a journal of the taps it heard; that code is left out of the app you download.
-- **What is kept.** Your settings, in macOS's own preferences, with three flags beside them: that Knurl switched the motion sensor on, so it can switch it off again after a crash; that the password was typed and the Mac has not been seen unlocked since, so it is not typed again; and that the last unlock failed, so Settings can say so. What the update check last heard: the newest version's number, when GitHub gave it and when Knurl last asked. Your login password, in your keychain, only while unlocking with a tap is on.
+- **What is kept.** Your settings, in macOS's own preferences, with four flags beside them: that Knurl switched the motion sensor on, so it can switch it off again after a crash; that the password was typed and the Mac has not been seen unlocked since, so it is not typed again; that the last unlock failed, so Settings can say so; and that Knurl removed a password it could not read, so Settings can say that too. What the update check last heard: the newest version's number, when GitHub gave it and when Knurl last asked. Your login password, in your keychain, only while unlocking with a tap is on.
 
 ## Requirements
 
