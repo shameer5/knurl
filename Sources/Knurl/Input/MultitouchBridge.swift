@@ -68,16 +68,27 @@ final class MultitouchBridge {
     /// Engine decisions, called on whatever thread produced them and in the order the engines made them.
     /// Must return quickly and must not call back into the bridge.
     var onEvents: (([EngineEvent]) -> Void)?
+    /// The corner that waits for its next tap, or nil once none does. With two trackpads it is the one that was hit
+    /// last. Called when that changes, after the events of the same moment and on the same terms.
+    var onArmed: ((ArmedCorner?) -> Void)?
 
     /// Held from asking an engine until its answer is handed over, so that a slide's end can never
     /// overtake its beginning when a frame, a click and a settings change arrive on different threads.
     private let delivery = NSLock()
+    /// The armed corner that was last told of. Only touched while `delivery` is held.
+    private var toldArmed: ArmedCorner?
 
     private func deliver(_ ask: () -> [EngineEvent]) {
         delivery.lock()
         defer { delivery.unlock() }
         let events = ask()
         if !events.isEmpty { onEvents?(events) }
+        let now = ProcessInfo.processInfo.systemUptime
+        let armed = lock.withLock { pads }.compactMap { $0.engine.armed(at: now) }.max { $0.until < $1.until }
+        if armed != toldArmed {
+            toldArmed = armed
+            onArmed?(armed)
+        }
     }
 
     private let lock = NSLock()

@@ -77,11 +77,16 @@ enum Simulator {
         Log.add(.touch, "simulating “\(script.rawValue)”")
 
         var all: [EngineEvent] = []
+        var armed: ArmedCorner?
         var time = ProcessInfo.processInfo.systemUptime
         for frame in frames(for: script) {
             let events = engine.process(frame, time: time)
             all += events
             GestureRouter.shared.handle(events)
+            if engine.armed(at: time) != armed {
+                armed = engine.armed(at: time)
+                GestureRouter.shared.arm(armed)
+            }
             time += 0.01
             guard realtime else { continue }
             let touches = frame.map {

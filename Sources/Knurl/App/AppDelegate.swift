@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Unlocker.shared.removeUnreadable()
 
         MultitouchBridge.shared.onEvents = { GestureRouter.shared.handle($0) }
+        MultitouchBridge.shared.onArmed = { GestureRouter.shared.arm($0) }
         apply(store.settings)
         MultitouchBridge.shared.start()
 

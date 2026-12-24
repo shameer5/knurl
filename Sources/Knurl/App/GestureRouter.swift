@@ -53,6 +53,12 @@ final class GestureRouter {
         }
     }
 
+    /// The corner that waits for its next tap, or nil once none does. Only the drawing hears of it. Safe from any thread.
+    func arm(_ corner: ArmedCorner?) {
+        // By way of the queue, so that it keeps its place among the events.
+        queue.async { DispatchQueue.main.async { TouchFeed.shared.arm(corner) } }
+    }
+
     /// Blocks until everything handed to `handle` so far has been applied. For self-tests.
     func flush() {
         queue.sync {}
@@ -66,6 +72,8 @@ final class GestureRouter {
             // With two trackpads, the end of a slide on the other one is not the end of this one.
             if active?.edge == edge { endSlide() }
         case let .cornerTriggered(corner):
+            // Ahead of the action, which may take a moment.
+            DispatchQueue.main.async { TouchFeed.shared.fire(corner) }
             fire(.corner(corner))
         case .slideChanged:
             break
