@@ -1104,6 +1104,32 @@ private struct Rig {
     }
 }
 
+/// Where the first swing begins and where it ends, on bursts short enough to follow by eye.
+/// Readings are in degrees per second.
+@Suite struct WhereTheFirstSwingBeginsAndEnds {
+    /// One reading smaller than this is not told apart from the gyroscope's noise.
+    private let least = KnockConfig().leastSwing
+    private func way(_ burst: [Vec3]) -> Vec3 { KnockDetector.firstSwing(burst, least: least) }
+
+    @Test func aStirTheOtherWayAheadOfTheSwingDoesNotSetTheWay() {
+        // Clear of the noise and under a quarter of the burst: the burst's own beginnings.
+        let burst = [Vec3(-1, 0, 0), Vec3(8, 0, 0), Vec3(6, 0, 0)]
+        #expect(way(burst).dot(Vec3(1, 0, 0)) > 0.99, "\(way(burst))")
+    }
+
+    @Test func aReadingInsideTheNoiseDoesNotBeginTheSwing() {
+        // Over a quarter of this small burst, and still under what one reading has to reach.
+        let burst = [Vec3(-0.8, 0, 0) * least, Vec3(2, 0, 0) * least]
+        #expect(way(burst).dot(Vec3(1, 0, 0)) > 0.99, "\(way(burst))")
+    }
+
+    @Test func theSwingEndsWhereTheCaseTurnsBack() {
+        // What comes after the swing back is the case ringing. It points where it likes and is no part of the way.
+        let burst = [Vec3(4, 0, 0), Vec3(-3, 0, 0), Vec3(2, 5, 0)]
+        #expect(way(burst).dot(Vec3(1, 0, 0)) > 0.99, "\(way(burst))")
+    }
+}
+
 @Suite struct TapsAsTheSensorShowsThem {
     @Test func tapsOnOneSpotAreATapThoughTheirSwingsBackDiffer() {
         // What the owner's journal called "the taps landed in different places": 7 of 10 triple taps on one spot.
