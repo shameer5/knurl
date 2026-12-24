@@ -216,3 +216,37 @@ import Testing
         #expect(!loaded.checksForUpdates)
     }
 }
+
+@Suite struct WhereTheQuestionMayBeSentOn {
+    private let asked = URL(string: "https://api.github.com/repos/shameer5/knurl/releases/latest")!
+
+    // GitHub answers for a repository that was renamed or moved with its new address, on the host that was asked.
+    @Test func theHostThatWasAskedMaySendItOnToAnotherOfItsPages() throws {
+        #expect(UpdateCheck.mayFollow(from: asked, to: try #require(URL(string: "https://api.github.com/repositories/1/releases/latest"))))
+        #expect(UpdateCheck.mayFollow(from: asked, to: try #require(URL(string: "https://API.GitHub.com/repositories/1/releases/latest"))))
+        #expect(UpdateCheck.mayFollow(from: asked, to: try #require(URL(string: "https://api.github.com:443/repositories/1/releases/latest"))))
+    }
+
+    @Test(arguments: [
+        "https://example.com/repos/shameer5/knurl/releases/latest",
+        // Another host of GitHub's own is still not the one that was asked.
+        "https://github.com/shameer5/knurl/releases/latest",
+        "https://api.github.com.example.com/releases/latest",
+        "https://api.github.com@example.com/releases/latest",
+        "https://example.com/?api.github.com",
+        // The same host, but not the same door.
+        "http://api.github.com/repos/shameer5/knurl/releases/latest",
+        "https://api.github.com:8443/repos/shameer5/knurl/releases/latest",
+        "ftp://api.github.com/releases/latest",
+        "file:///private/etc/hosts",
+        "releases/latest",
+    ])
+    func itIsSentOnToNobodyElse(_ address: String) throws {
+        #expect(UpdateCheck.mayFollow(from: asked, to: try #require(URL(string: address))) == false)
+    }
+
+    @Test func aQuestionThatWasNotAskedOverAnEncryptedLineIsNotSentOnAtAll() throws {
+        let plain = try #require(URL(string: "http://api.github.com/repos/shameer5/knurl/releases/latest"))
+        #expect(UpdateCheck.mayFollow(from: plain, to: plain) == false)
+    }
+}

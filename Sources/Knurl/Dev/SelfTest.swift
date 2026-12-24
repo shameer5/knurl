@@ -295,6 +295,14 @@ enum SelfTest {
               "\(question.allHTTPHeaderFields ?? [:])")
         check("a newer version is fetched from one fixed page, whatever GitHub answered",
               Updater.downloadPage.absoluteString == "https://github.com/shameer5/knurl/releases/latest", "")
+        func sentOn(to address: String) -> String? {
+            Updater.sentOn(question, to: URLRequest(url: URL(string: address)!))?.url?.absoluteString
+        }
+        let moved = "https://api.github.com/repositories/1/releases/latest"
+        check("a reply that sends the question on is followed on GitHub's own host and to nobody else",
+              sentOn(to: moved) == moved && sentOn(to: "https://example.com/releases/latest") == nil
+                  && sentOn(to: "http://api.github.com/repositories/1/releases/latest") == nil
+                  && Updater.sentOn(nil, to: URLRequest(url: URL(string: moved)!)) == nil, "")
 
         /// How solid the menu bar icon is at one point of its picture, measured from the bottom left.
         func ink(_ icon: NSImage, at point: NSPoint) -> CGFloat {

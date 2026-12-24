@@ -98,6 +98,18 @@ public enum UpdateCheck {
         return latest
     }
 
+    /// Whether a reply that sends the question on to another address may be followed there. GitHub answers for a
+    /// repository that was renamed or moved with its new address, on the host that was asked. Nothing else is
+    /// followed: the question goes to the host it was written for, over an encrypted line, and to nobody else.
+    public static func mayFollow(from asked: URL, to next: URL) -> Bool {
+        func door(_ address: URL) -> String? {
+            guard address.scheme?.lowercased() == "https", let host = address.host?.lowercased(), !host.isEmpty else { return nil }
+            return "\(host):\(address.port ?? 443)"
+        }
+        guard let askedAt = door(asked) else { return false }
+        return door(next) == askedAt
+    }
+
     /// Whether it is time to ask again. A last time in the future means the clock was set back: ask.
     public static func isDue(lastAsked: Date?, now: Date) -> Bool {
         guard let lastAsked else { return true }

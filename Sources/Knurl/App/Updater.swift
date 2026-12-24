@@ -148,12 +148,29 @@ extension Updater {
         // A Mac that has just woken has no network for a moment. Waiting for it keeps the day's question from being lost.
         quiet.waitsForConnectivity = true
         quiet.timeoutIntervalForResource = 120
-        let session = URLSession(configuration: quiet)
+        let session = URLSession(configuration: quiet, delegate: StaysWithTheHostAsked(), delegateQueue: nil)
         session.dataTask(with: request) { data, response, _ in
             let answer = (response as? HTTPURLResponse)?.statusCode == 200 ? data : nil
             DispatchQueue.main.async { done(answer) }
         }.resume()
         session.finishTasksAndInvalidate()
+    }
+}
+
+extension Updater {
+    /// Where the question goes when a reply sends it on: to the host that was asked, or nowhere.
+    static func sentOn(_ asked: URLRequest?, to next: URLRequest) -> URLRequest? {
+        guard let from = asked?.url, let to = next.url, UpdateCheck.mayFollow(from: from, to: to) else { return nil }
+        return next
+    }
+
+    /// Left alone, `URLSession` follows a reply that sends it on wherever that leads, and the fixed question
+    /// with it. Stopped here, the reply that tried is all there is, and it is no answer.
+    private final class StaysWithTheHostAsked: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(Updater.sentOn(task.originalRequest, to: request))
+        }
     }
 }
 
