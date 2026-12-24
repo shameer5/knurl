@@ -402,3 +402,19 @@ public enum LockScreen {
         identifier == Self.identifier && executable == Self.executable
     }
 }
+
+/// The unlock password in the keychain, as far as the keychain's answer tells whose it is.
+public enum SavedPassword {
+    /// `errSecAuthFailed`: what an unlocked keychain answers a copy of Knurl that asks for a password another copy
+    /// saved. Measured on a MacBook Air 13-inch (M4), macOS 26.5.2, with made-up items and questions switched off.
+    public static let refused: Int32 = -25293
+
+    /// Whether another copy of Knurl saved it, so that this one can never read it. Only then is it removed.
+    ///
+    /// The number alone does not say so. By Apple's published source a locked keychain that may not ask gives the
+    /// same one for every password in it, and this copy's own would be thrown away. So the keychain has to be known
+    /// to be unlocked: nil is one that would not say, and counts as locked.
+    public static func isAnotherCopys(status: Int32, keychainUnlocked: Bool?) -> Bool {
+        status == refused && keychainUnlocked == true
+    }
+}
