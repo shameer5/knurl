@@ -43,9 +43,18 @@ enum Session {
 
     private static var activity = IOPMAssertionID(0)
 
-    /// Wakes the display and ends a screen saver, as touching a key would.
+    /// Wakes the display and ends a screen saver, as touching a key would. macOS takes it as word that somebody
+    /// is at the Mac, and keeps that word until `rest` takes it back or the display's own time to sleep has passed.
     static func wake() {
         IOPMAssertionDeclareUserActivity("Knurl unlock" as CFString, kIOPMUserActiveLocal, &activity)
+    }
+
+    /// Takes back the word that somebody is at the Mac. A lock screen that Knurl lit and could not open is then
+    /// left to go dark by itself, and a display that is set never to sleep is not held for as long as Knurl runs.
+    static func rest() {
+        guard activity != 0 else { return }
+        IOPMAssertionRelease(activity)
+        activity = 0
     }
 
     /// Whether the display is dark. One that is swallows the keys sent to it.
@@ -226,7 +235,10 @@ final class Unlocker: ObservableObject {
     private(set) var isSpent: Bool {
         didSet { defaults.set(isSpent, forKey: Self.spentKey) }
     }
-    private var busy = false
+    /// A try is in hand. When it is over, whichever way it ends, the display is macOS's own again.
+    private var busy = false {
+        didSet { if !busy { Session.rest() } }
+    }
     /// How long the Mac had been asleep in all when the try in hand began.
     private var asleepBefore = 0.0
     /// The Mac has slept since the try in hand began. Such a try is over: every wait in it runs on a clock that

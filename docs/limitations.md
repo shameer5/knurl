@@ -52,3 +52,4 @@ A check must not disturb the Mac it runs on, so none of these is ever sent by on
 - The microphone's mute switch. The self-test writes it back as it found it and never toggles it.
 - Open App from a real gesture. The self-test opens, hides and reopens Calculator through the action itself.
 - A question to GitHub. The update check is handed made-up answers.
+- The word to macOS that somebody is at the Mac, which Knurl gives to light a dark lock screen. It would light the display of a Mac that nobody is at.

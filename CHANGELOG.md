@@ -18,6 +18,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 
 ### Fixed
 
+- **A display that Knurl lit to unlock is handed back when the try is over.** To light a lock screen Knurl tells macOS that somebody is at the Mac, and it never took that word back, so macOS kept it for as long as the display takes to go to sleep: two minutes on the charger of the Mac it was read on. A lock screen that stayed locked stayed lit that long. What macOS does with that word on a Mac whose display is set never to sleep has not been measured.
 - **Building with a certificate of your own.** The build script looked for the certificate among trusted identities only, and one you made yourself is not trusted, so every build was quietly signed ad-hoc. And when the keychain's question went unanswered, the ad-hoc signature that was meant to take over failed its own check. Both work now.
 - **A release image signed with a certificate of your own.** `make-dmg.sh` built the app with whatever `build-app.sh` picks, and on a Mac that has a `Knurl Signing` certificate that is the certificate, while every page says releases are ad-hoc. It now signs ad-hoc unless `SIGN_ID` names an identity, refuses an app that was signed otherwise, and ends by naming the tag the release has to carry.
 - **The developer build's diagnostic report named the account.** It named the touch recording it saved by its whole path, which starts with the account's name, and the report is made to be pasted into an issue. The path now starts at `~`.
