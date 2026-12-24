@@ -364,6 +364,11 @@ public struct KnockDetector: Sendable {
 
     /// The way a burst first swings: from where it reaches a quarter of its size to its first peak.
     /// Later swings go back and forth; the first one says which way the case was pushed.
+    ///
+    /// The quarter, here and in `firstSwing`, was tried against the six recordings of 23 December 2026 from a
+    /// MacBook Air (13-inch, M4), with the same number in both places. An eighth refuses one of the 23 taps.
+    /// A half reads them as a quarter does: 23 taps and one mistake. So they rule out an eighth, and do not
+    /// tell a quarter from a half. Nothing between an eighth and a quarter was tried.
     static func firstMotion(_ burst: [Vec3], least: Double) -> Vec3 {
         let sizes = burst.map(\.length)
         guard let peak = sizes.max(), peak > least, let start = sizes.firstIndex(where: { $0 >= peak * 0.25 }) else {
