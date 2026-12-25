@@ -66,7 +66,7 @@ A copy of Knurl that is opened asks every other copy to quit, because two would 
 
 ## Keeping permissions across rebuilds
 
-macOS ties the Accessibility permission to the app's code signature. A build of your own is ad-hoc signed unless your keychain holds a certificate for it, and an ad-hoc signature changes with every build. After a rebuild System Settings can still show Knurl switched on while the new build has no access, and then there is nothing left to switch on. **Grant access** in Knurl's settings clears that old entry and asks again, so nothing has to be removed by hand. The permission to control a media player goes by the signature too, so after a rebuild connect the players again: Settings, Gestures, with an edge set to the playback position.
+macOS ties the Accessibility permission to the app's code signature. A build of your own is ad-hoc signed unless your keychain holds a certificate for it, and an ad-hoc signature changes with every build. After a rebuild System Settings can still show Knurl switched on while the new build has no access, and then there is nothing left to switch on. **Grant access** in Knurl's settings clears that old entry and asks again, so nothing has to be removed by hand. The permission to control a media player goes by the signature too, so after an ad-hoc rebuild players are expected to need connecting again, which has not been tried. That is done in Settings, Gestures, with an edge set to the playback position.
 
 A certificate of your own ends that for Accessibility, because every build then counts as the same app:
 
