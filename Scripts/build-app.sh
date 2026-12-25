@@ -79,7 +79,7 @@ fi
 #    strings, and a dev binary all of them. Keep at least one marker longer than 15 bytes: the optimizer
 #    stores shorter literals inline, where `strings` cannot see them. In an optimized build "--snapshot"
 #    is only found through Snapshot's usage line, and "--selftest" and "--glossary" not at all.
-MARKERS=(--selftest --snapshot --glossary --glass-pad --pretend-update "Knurl Debug Console" "raw samples saved to" "palm-taps-journal.txt" "overlay-journal.txt" "a slide would find nothing to scrub")
+MARKERS=(--selftest --snapshot --glossary --glass-pad --pretend-update "Knurl Debug Console" "raw samples saved to" "palm-taps-journal.txt" "overlay-journal.txt" "a slide would find nothing to scrub" "nothing to scrub: play something")
 STRINGS="$(strings -a "$BUILT")"
 BAD=0
 for marker in "${MARKERS[@]}"; do
@@ -197,8 +197,8 @@ if ! grep -q -E '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,-]*runtime' <<<"$SIGNA
 fi
 # The one entitlement, and no other: without it no player can be connected, and the pages say that there is one.
 # Of an app with none codesign prints nothing, and plutil fails on that.
-ENTITLED="$(codesign --display --entitlements - --xml "$APP" 2>/dev/null | plutil -convert xml1 -o - - 2>/dev/null | sed -n 's:.*<key>\(.*\)</key>.*:\1:p' || true)"
-if [[ "$ENTITLED" != "$ENTITLEMENT" ]]; then
+ENTITLED="$(codesign --display --entitlements - --xml "$APP" 2>/dev/null | plutil -convert json -o - - 2>/dev/null || true)"
+if [[ "$ENTITLED" != "{\"$ENTITLEMENT\":true}" ]]; then
     rm -rf "$APP"
     echo "build-app: the app was signed with these entitlements and should have $ENTITLEMENT alone: ${ENTITLED:-none}. It was removed; nothing was packaged." >&2
     exit 1

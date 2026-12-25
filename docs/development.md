@@ -18,7 +18,7 @@ The scripts can be run from any directory. Start the app with `open dist/Knurl.a
 - The version comes from the `VERSION` file. The bundle identifier defaults to `com.shameer.knurl`; set `BUNDLE_ID` to change it. `make-dmg.sh` takes neither on trust: a release carries `com.shameer.knurl` whatever the shell says, and the script stops unless the `VERSION` file holds, on its one line, a version that the update check can read.
 - The dev build is a separate app with its own bundle identifier (`<bundle id>.dev`), so its settings and permissions stay apart from the release app.
 - `./Scripts/build-app.sh --universal` builds arm64 and x86_64 separately and joins them with `lipo`. The default is the architecture of the Mac you build on. The x86_64 half has not been run on an Intel Mac.
-- The release build searches its binary for ten strings that only the developer tools carry, and fails if it finds one. `Scripts/build-app.sh` lists them.
+- The release build searches its binary for eleven strings that only the developer tools carry, and fails if it finds one. `Scripts/build-app.sh` lists them.
 - The icon is drawn in code. `swift Scripts/make-icon.swift` rewrites `Resources/AppIcon.icns`.
 - The picture behind the disk image's window is drawn in code as well. `swift Scripts/make-dmg-background.swift` rewrites `Resources/dmg-background.png` and its `@2x` twin. The window's size and the places of the two icons over the picture are in `Scripts/dmg-window.swift`, which writes them into the image without opening Finder.
 - `swift test` on its own cannot find Swift Testing when only the Command Line Tools are installed. `Scripts/test.sh` points it at the copy inside them.
@@ -26,7 +26,7 @@ The scripts can be run from any directory. Start the app with `open dist/Knurl.a
 
 ## Developer tools
 
-These exist only in dev builds, compiled behind `#if DEBUG`. Most of their code is in `Sources/Knurl/Dev`. The rest sits beside the code it works on, among it the switches that start the tools: they are read in `main.swift`, and a few where they act, such as `--show` in `App/AppDelegate.swift`. The release build fails if it finds one of the tools' ten strings in its binary.
+These exist only in dev builds, compiled behind `#if DEBUG`. Most of their code is in `Sources/Knurl/Dev`. The rest sits beside the code it works on, among it the switches that start the tools: they are read in `main.swift`, and a few where they act, such as `--show` in `App/AppDelegate.swift`. The release build fails if it finds one of the tools' eleven strings in its binary.
 
 - **Debug console.** A window that opens at launch and from the menu bar item: what the trackpad reports, what the recognizer decided, and every output on a button.
 - **Gesture simulator.** Scripted fingers that run through the recognizer and the real router, so everything after the trackpad can be exercised without touching it.
