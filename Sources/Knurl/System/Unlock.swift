@@ -272,7 +272,7 @@ final class Unlocker: ObservableObject {
         didSet { defaults.set(removedPassword, forKey: Self.removedKey) }
     }
     /// A try left the Mac locked, and it has not been seen unlocked since. Nothing is typed meanwhile.
-    private(set) var isSpent: Bool {
+    @Published private(set) var isSpent: Bool {
         didSet { defaults.set(isSpent, forKey: Self.spentKey) }
     }
     /// A try is in hand. When it is over, whichever way it ends, the display is macOS's own again.

@@ -267,10 +267,12 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
     /// not being tapped, with one exception: the display goes dark a few seconds after the Mac is locked, and
     /// the tap that unlocks it comes after that.
     /// - Parameter dark: how long the display has been asleep, in seconds. nil while it is lit.
-    public func listensForPalmTaps(dark: Double?, locked: Bool) -> Bool {
+    /// - Parameter spent: a try typed the password and left the Mac locked, so nothing more is typed until it has been
+    ///   unlocked by hand. There is no tap to wait for in the dark then.
+    public func listensForPalmTaps(dark: Double?, locked: Bool, spent: Bool = false) -> Bool {
         guard listensForPalmTaps else { return false }
         guard let dark else { return true }
-        return palmUnlock && locked && dark < Self.darkListening
+        return palmUnlock && locked && !spent && dark < Self.darkListening
     }
     /// Whether a third knock means anything. If not, a double tap need not wait for one.
     public var listensForTripleTaps: Bool { triplePalm != .none || palmUnlock }

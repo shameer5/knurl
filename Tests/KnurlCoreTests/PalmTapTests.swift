@@ -593,6 +593,25 @@ private struct Bench {
         #expect(settings().effect(of: .triple, locked: true, rehearsing: false, dark: 125) == .nothing)
     }
 
+    // Once a try has typed the password and left the Mac locked, it is the only one until somebody unlocks the Mac by
+    // hand. The tap that unlocks is all that a dark display is listened past for, and it could do nothing.
+    @Test func withTheOneTrySpentADarkDisplayIsNotListenedTo() {
+        #expect(settings().listensForPalmTaps(dark: 0, locked: true, spent: true) == false)
+        #expect(settings().listensForPalmTaps(dark: 60, locked: true, spent: true) == false)
+    }
+
+    // A double tap for mute or play still works at a lit lock screen, whatever became of the try.
+    @Test func withTheOneTrySpentALitDisplayIsListenedToAllTheSame() {
+        #expect(settings().listensForPalmTaps(dark: nil, locked: true, spent: true))
+        #expect(settings().listensForPalmTaps(dark: nil, locked: false, spent: true))
+    }
+
+    @Test func withTheTryStillToBeHadTheTwoMinutesAreWhatTheyWere() {
+        #expect(settings().listensForPalmTaps(dark: 0, locked: true, spent: false))
+        #expect(settings().listensForPalmTaps(dark: 119.9, locked: true, spent: false))
+        #expect(settings().listensForPalmTaps(dark: 120, locked: true, spent: false) == false)
+    }
+
     // A Mac on its way to sleep counts as dark for good.
     @Test func aMacGoingToSleepIsNotListenedToAndItsTapsDoNothing() {
         #expect(settings().listensForPalmTaps(dark: .infinity, locked: true) == false)

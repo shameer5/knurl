@@ -17,6 +17,7 @@ final class PalmTaps {
     // Main thread.
     private var settings = KnurlSettings()
     private var observers: [NSObjectProtocol] = []
+    private var spending: AnyCancellable?
     /// What has been said of the display: that it went to sleep and when, that it is lit, that the Mac itself
     /// is going to sleep.
     private var display = DarkDisplay()
@@ -49,7 +50,7 @@ final class PalmTaps {
 
     private init() {
         // A Mac whose screen is off is not being tapped, and the sensor costs a little power while it reports.
-        // The lock screen is the one exception, for a while: `KnurlSettings.listensForPalmTaps(dark:locked:)`.
+        // The lock screen is the one exception, for a while: `KnurlSettings.listensForPalmTaps(dark:locked:spent:)`.
         func watch(_ name: Notification.Name, in center: NotificationCenter = NSWorkspace.shared.notificationCenter,
                    _ change: @escaping (PalmTaps) -> Void) {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -73,6 +74,9 @@ final class PalmTaps {
         let distributed = DistributedNotificationCenter.default()
         watch(.init("com.apple.screenIsLocked"), in: distributed) { $0.saidLocked = true }
         watch(.init("com.apple.screenIsUnlocked"), in: distributed) { $0.saidLocked = false }
+        // A try can be spent behind a display that has gone dark again, and then nothing above says so. The word comes
+        // before the change, so the look waits for the next turn of the run loop.
+        spending = Unlocker.shared.$isSpent.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.sync() }
     }
 
     func apply(_ settings: KnurlSettings) {
@@ -92,7 +96,8 @@ final class PalmTaps {
         darkLimit?.cancel()
         darkLimit = nil
         // Whether the Mac is locked only matters, and is only asked, once the display is dark.
-        guard settings.listensForPalmTaps(dark: dark, locked: dark != nil && (saidLocked || Session.isLocked)) else {
+        guard settings.listensForPalmTaps(dark: dark, locked: dark != nil && (saidLocked || Session.isLocked),
+                                          spent: Unlocker.shared.isSpent) else {
             if sensor.isRunning {
                 sensor.stop()
                 sensor.listen(nil)
@@ -102,6 +107,7 @@ final class PalmTaps {
                     case nil: ""
                     case .infinity?: ": the Mac is going to sleep, or this copy was opened behind a dark display"
                     case let dark? where dark >= KnurlSettings.darkListening: String(format: ": the display has been dark for %.0f s", dark)
+                    case _? where Unlocker.shared.isSpent: ": the display is dark, and nothing more is typed until the Mac has been unlocked"
                     case _?: ": the display went to sleep"
                     }
                 }())
