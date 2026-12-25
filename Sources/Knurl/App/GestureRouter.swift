@@ -366,7 +366,8 @@ final class GestureRouter {
             switch why {
             case let .notOpen(player) where !isLocked: "\(name(player.id)) is not open"
             case let .notConnected(player) where !isLocked: "Connect \(name(player.id)) in Settings"
-            case let .noVideo(keys) where !isLocked: "No video is playing in \(name(keys.id))"
+            // Not that none is playing: Safari does not keep the display lit for one that is muted.
+            case .noVideo where !isLocked: "No playing video found"
             case let .press(keys) where !isLocked: refusal?.note(in: name(keys.id)) ?? "Nothing to scrub"
             default: "Nothing to scrub"
             }

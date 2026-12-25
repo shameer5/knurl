@@ -601,7 +601,7 @@ extension HUD {
             Snapshot.Spec("hud-seek-seconds", size: size) { note(.right, SeekKeys.all[7].told(-2)) },
             Snapshot.Spec("hud-seek-text", size: size) { note(.bottom, KeyScene.Refusal.text.note(in: "Safari")) },
             Snapshot.Spec("hud-seek-elsewhere", size: size) { note(.right, KeyScene.Refusal.elsewhere.note(in: "Safari")) },
-            Snapshot.Spec("hud-seek-no-video", size: size) { note(.bottom, "No video is playing in Microsoft Edge") },
+            Snapshot.Spec("hud-seek-no-video", size: size) { note(.bottom, "No playing video found") },
             Snapshot.Spec("hud-volume", size: size) { scene(.meter(target: .volume, edge: .right)) },
             Snapshot.Spec("hud-volume-low", size: size) { scene(.meter(target: .volume, edge: .right), level: 0.08) },
             Snapshot.Spec("hud-brightness", size: size) { scene(.meter(target: .brightness, edge: .left), level: 0.82) },

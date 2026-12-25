@@ -158,7 +158,7 @@ extension SelfTest {
 
         state = .init(showsVideo: false)
         let still = slide([32], over: state)
-        check("with no video playing the app is not asked what has the keyboard", still.state.pressed.isEmpty && still.state.looks == 0 && still.note == said("No video is playing in Safari"),
+        check("with no video playing the app is not asked what has the keyboard", still.state.pressed.isEmpty && still.state.looks == 0 && still.note == said("No playing video found"),
               still.note ?? "")
         _ = slide([6])
         let jumping = slide([6], over: state, rightAfterAnother: true)

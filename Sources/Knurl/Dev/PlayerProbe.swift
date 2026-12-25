@@ -69,7 +69,7 @@ enum PlayerProbe {
         case let .notOpen(player): say("a slide would say that \(name(player)) is not open")
         case let .notConnected(player): say("a slide would ask to connect \(name(player))")
         case let .press(keys): say("a slide would press the seek keys of \(Apps.name(of: keys.id) ?? keys.id)")
-        case let .noVideo(keys): say("a slide would say that no video is playing in \(Apps.name(of: keys.id) ?? keys.id)")
+        case let .noVideo(keys): say("a slide would find no playing video in \(Apps.name(of: keys.id) ?? keys.id)")
         case .nothing: say("a slide would find nothing to scrub")
         }
         return finish()
