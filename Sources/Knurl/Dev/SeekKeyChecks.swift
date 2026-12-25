@@ -77,6 +77,8 @@ private final class MadeUpKeyboard: SeekKeyboard {
         var lists = 0, looks = 0
         var keys: [(key: String, time: Double)] = []
         var pressed: String { keys.map(\.key).joined() }
+        /// When it last said what has the keyboard, and how long after that each key came.
+        var lookedAt = 0.0, sinceLook: [Double] = []
     }
     let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -91,11 +93,18 @@ private final class MadeUpKeyboard: SeekKeyboard {
         Thread.sleep(forTimeInterval: state.withLock { $0.delay })
         return state.withLockUnchecked {
             $0.looks += 1
+            $0.lookedAt = ProcessInfo.processInfo.systemUptime
             return KeyScene(isLocked: $0.isLocked, front: $0.isInFront ? keys.id : nil, allowed: allowed, hasAccess: true, secureInput: $0.secureInput,
                             modifierHeld: false, focus: $0.focus($0.looks - 1))
         }
     }
-    func press(_ key: KeyCombo, in process: pid_t) { state.withLock { $0.keys.append((key.label, ProcessInfo.processInfo.systemUptime)) } }
+    func press(_ key: KeyCombo, in process: pid_t) {
+        state.withLock {
+            let now = ProcessInfo.processInfo.systemUptime
+            $0.keys.append((key.label, now))
+            $0.sinceLook.append(now - $0.lookedAt)
+        }
+    }
 }
 
 extension SelfTest {
@@ -199,6 +208,21 @@ extension SelfTest {
         state = .init(isInFront: false)
         expect("another app in front by the time it is asked", "", "Nothing to scrub", slide([32], over: state))
         check("no key where it does not belong, and the overlay says why", wrongly.isEmpty, wrongly.joined(separator: "; "))
+
+        // Between the look at the app and its key the router is asked whether the finger still wants that key. A monitor
+        // that is slow to say how bright it is keeps the router busy for a while, and what happens in that while counts.
+        var late: [String] = []
+        for (what, change) in [("the Mac was locked", { $0.isLocked = true }), ("another app came to the front", { $0.isInFront = false })]
+            as [(String, (inout MadeUpKeyboard.State) -> Void)] {
+            // The answer for the first key comes after 0.4 s. The router is busy from 0.3 s to 0.6 s, and then it has happened.
+            let held = slide([32, 0, 0], every: 0.15, over: .init(delay: 0.2)) { keyboard in
+                GestureRouter.shared.hold(for: 0.3) { keyboard.state.withLockUnchecked(change) }
+            }
+            if !held.state.pressed.isEmpty { late.append("\(what), and then: \(held.state.pressed)") }
+        }
+        let ordinary = (toAndFro.sinceLook + flick.sinceLook).max() ?? 0
+        check("a key goes out on what its app has just said, and never on what it said before the router was kept busy",
+              late.isEmpty && ordinary < SeekKeys.lookLasts, (late + [String(format: "ordinarily within %.2f ms of the look", ordinary * 1000)]).joined(separator: "; "))
 
         state = .init(showsVideo: false)
         let still = slide([32], over: state)

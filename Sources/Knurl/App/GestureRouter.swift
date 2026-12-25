@@ -94,6 +94,17 @@ final class GestureRouter {
         queue.sync {}
     }
 
+    #if DEBUG
+    /// Keeps the router busy for so long and then runs `then`, as a monitor does that is slow to say how bright it is.
+    /// For self-tests.
+    func hold(for seconds: Double, then: @escaping () -> Void) {
+        queue.async {
+            Thread.sleep(forTimeInterval: seconds)
+            then()
+        }
+    }
+    #endif
+
     private func process(_ event: EngineEvent, at time: Double) {
         switch event {
         case let .slideBegan(edge, _):
@@ -309,9 +320,12 @@ final class GestureRouter {
             case let .wait(seconds): _ = scrub.stirred.wait(timeout: .now() + (seconds ?? 1))
             case .press:
                 if let why = refusal() { return stop(why) }
+                let looked = now()
                 // While the app was asked a switch may have gone off, and the finger turned back or been gone for too long.
                 guard allowed().contains(keys.id) else { return stop(.notSwitchedOn) }
-                guard case let .press(forward) = step() else { continue }
+                // The router may have kept those two waiting, and the Mac may be locked by now or another app in front.
+                // What the app said is too old then, and it is asked again.
+                guard case let .press(forward) = step(), now() - looked < SeekKeys.lookLasts else { continue }
                 SeekKeys.keyboard.press(forward ? keys.forward : keys.back, in: process)
                 Players.video.pressed(in: process, at: now())
                 queue.sync { self.pressed(forward: forward, by: scrub, in: keys) }

@@ -22,6 +22,13 @@ extension SeekKeys {
 
     /// The apps with seek keys that are on this Mac, in the table's order.
     static var installed: [SeekKeys] { all.filter { Apps.url(of: $0.id) != nil } }
+
+    /// How old what an app said of its keyboard may be when the key goes out, in seconds. In between the router is asked
+    /// whether the finger still wants that key, which took it a tenth of a thousandth of a second in the self-test on a
+    /// MacBook Air (13-inch, M4). A router that is kept busy takes longer, up to half a second while a monitor does not
+    /// say how bright it is, and then the app is asked again. No measurement of a real app: far more than the one and
+    /// far less than the other.
+    static let lookLasts = 0.05
 }
 
 struct RealSeekKeyboard: SeekKeyboard {
