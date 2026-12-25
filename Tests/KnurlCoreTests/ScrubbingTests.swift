@@ -680,6 +680,25 @@ private struct Hand {
         #expect(slide.step(at: 6) == .send(1))
     }
 
+    /// It goes to the nearest whole second, and half a second short of the end that is the end itself.
+    @Test func aPlayerThatCountsInWholeSecondsIsNotSentToTheEndOfAShortClip() throws {
+        func farthest(of length: Double, from place: Double = 1) throws -> Double? {
+            var slide = try slide("org.videolan.vlc", from: place, of: length)
+            for step in 1...3 { _ = slide.moved(by: 1, to: 1, at: Double(step)) }
+            guard case let .send(place) = slide.step(at: 4) else { return nil }
+            return place
+        }
+        #expect(try farthest(of: 5) == 4)
+        #expect(try farthest(of: 180) == 178)
+        for length in [1.0, 2, 3, 4, 5, 6, 9, 10, 15, 19, 20] {
+            // One that stands at the end already is not thrown back, and that is another rule.
+            for start in [0.0, 1] where start < length {
+                guard let place = try farthest(of: length, from: start) else { continue }
+                #expect(place.rounded() < length, "a clip of \(length) s from \(start) s: sent to \(place) s")
+            }
+        }
+    }
+
     @Test func itTicksAtEveryTenthAndAtTheEnds() throws {
         var slide = try slide(from: 0)
         var ticks: [TickGate.Tick] = []

@@ -61,10 +61,12 @@ public struct Playhead: Equatable, Sendable {
     private var place: Double
     private var asOf: Double
 
-    init(_ reading: PlayerReading, earliest: Double, at time: Double) {
+    /// A player that counts in `wholeSeconds` goes to the nearest one, so it is kept a whole one short of the end.
+    init(_ reading: PlayerReading, earliest: Double, wholeSeconds: Bool = false, at time: Double) {
         length = reading.length
         isPlaying = reading.isPlaying
-        range = earliest...max(earliest, reading.length - min(2, reading.length / 10))
+        let latest = max(0, reading.length - max(min(2, reading.length / 10), wholeSeconds ? 1 : 0))
+        range = min(earliest, latest)...latest
         place = reading.position
         asOf = time
     }
@@ -180,7 +182,7 @@ public struct ScrubSlide {
     /// The player has said where it was at `time`. What the finger has done so far counts from there.
     public mutating func answered(_ reading: PlayerReading, by player: Player, at time: Double) {
         guard !isTooLate(at: time) else { return }
-        let playhead = Playhead(reading, earliest: player.earliest, at: time)
+        let playhead = Playhead(reading, earliest: player.earliest, wholeSeconds: player.position.kind == .integer, at: time)
         self.playhead = playhead
         interval = player.interval
         ticks = TickGate(level: playhead.share(at: time))
