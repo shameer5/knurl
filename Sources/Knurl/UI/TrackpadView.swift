@@ -64,7 +64,7 @@ struct TrackpadView: View {
                 if style.isMuted {
                     ForEach(PadCorner.allCases.filter { settings.enabled && settings[$0] != .none }, id: \.self) { corner in
                         CornerClock(light: corners[corner]) { look in
-                            CornerGlow(corner: corner, side: settings.cornerSizeMM * scale, size: size, rim: rim, look: look)
+                            CornerGlow(corner: corner, side: settings.cornerSizeMM * scale, size: size, look: look)
                         }
                     }
                 }

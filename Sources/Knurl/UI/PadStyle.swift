@@ -1007,14 +1007,14 @@ struct PadZones: View {
 }
 
 /// The light of a corner that was tapped: the website's, in the size the corner has here. It lies on the pad's
-/// surface, under everything else that is drawn there.
-struct CornerGlow<Rim: Shape>: View {
+/// surface, under everything else that is drawn there, and the surface keeps it inside the rim. On the website part
+/// of a bloom falls past the rim.
+struct CornerGlow: View {
     var corner: PadCorner
     /// The corner's side, in points.
     var side: CGFloat
-    /// The pad's size and outline.
+    /// The pad's size.
     var size: CGSize
-    var rim: Rim
     var look: CornerLight.Look
 
     var body: some View {
@@ -1025,17 +1025,16 @@ struct CornerGlow<Rim: Shape>: View {
                 .fill(RadialGradient(stops: [.init(color: accent, location: 0), .init(color: accent.opacity(0.45), location: 0.43),
                                              .init(color: accent.opacity(0), location: 1)],
                                      center: corner.point, startRadius: 0, endRadius: 1.7 * side * look.size))
-                .clipShape(rim)
                 .opacity(look.strength)
-            // Around the tip, and past the rim. A blurred disc on the website, and here the bell such a disc blurs to:
-            // an offscreen picture draws no blur, and a gradient costs less. `reach` is three times the bell's width.
+            // Around the tip. A blurred disc on the website, and here the bell such a disc blurs to: an offscreen
+            // picture draws no blur, and a gradient costs less. `reach` is three times the bell's width.
             let reach = 0.78 * side, inward = 0.18 * side
             Circle()
                 .fill(RadialGradient(stops: stride(from: 0, through: 1, by: 0.125).map {
                     .init(color: accent.opacity(0.59 * exp(-4.5 * $0 * $0)), location: $0)
                 }, center: .center, startRadius: 0, endRadius: reach))
                 .frame(width: 2 * reach, height: 2 * reach)
-                .opacity(look.spill)
+                .opacity(look.flare)
                 .position(x: abs(corner.point.x * size.width - inward), y: abs(corner.point.y * size.height - inward))
         }
     }

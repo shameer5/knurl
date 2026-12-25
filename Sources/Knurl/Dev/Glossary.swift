@@ -171,7 +171,7 @@ enum Glossary {
                  meaning: "The drawing of the trackpad in Settings and the tour. An edge is drawn as a lane and a corner as a key. Each is its own piece with a gap around it, and a lane runs between the keys at its two ends, so no two overlap.",
                  whereToLook: "Settings, left side. The tour. Debug console, Live."),
             Term(name: "Corner light", alsoSaid: ["the glow in the corner", "the corner lighting up", "the bloom"],
-                 meaning: "The light in a corner of the trackpad diagram when that corner of the trackpad is tapped: faint while the corner is armed, and a bloom that swells and fades when it fires. With Reduce Motion the bloom only fades. A corner with nothing set for it does not light.",
+                 meaning: "The light in a corner of the trackpad diagram when that corner of the trackpad is tapped: faint while the corner is armed, and a bloom that swells and fades when it fires. None of it falls past the trackpad's outline. With Reduce Motion the bloom only fades. A corner with nothing set for it does not light.",
                  whereToLook: "Settings, the tour and the debug console, while you tap a corner. Terminal: Knurl --snapshot <folder> pad-corner (dev build)."),
             Term(name: "Liquid Glass", alsoSaid: ["glass", "the frosted look"],
                  meaning: "Apple's translucent material in macOS 26. Knurl uses the system's own for the level meter, the toast, the Settings toolbar and the tour's buttons. On macOS 14 and 15 a blur stands in.",

@@ -200,9 +200,10 @@ enum SelfTest {
               tooNear.sorted().joined(separator: ", "))
     }
 
-    /// The light on a corner of the trackpad drawing, from the router to the feed that the drawing watches. What the
-    /// drawing makes of it is for the pictures to show. No corner has an action here, so one that fires does nothing
-    /// but light up.
+    /// The light on a corner of the trackpad drawing, from the router to the feed that the drawing watches. How the
+    /// drawing looks with it is for the pictures to show, all but one thing, which is measured in a picture here: that
+    /// no light falls past the trackpad's outline. No corner has an action for the router, so one that fires does
+    /// nothing but light up.
     private static func cornerLightChecks(_ check: (String, Bool, String) -> Void) {
         let router = GestureRouter.shared
         var settings = KnurlSettings()
@@ -219,7 +220,7 @@ enum SelfTest {
         }
         // Worked out from the time it is asked at, a look is a hair off its round numbers.
         func isNear(_ look: CornerLight.Look?, _ wanted: CornerLight.Look) -> Bool {
-            look.map { [$0.strength - wanted.strength, $0.size - wanted.size, $0.spill - wanted.spill, $0.icon - wanted.icon].allSatisfy { abs($0) < 0.001 } } ?? false
+            look.map { [$0.strength - wanted.strength, $0.size - wanted.size, $0.flare - wanted.flare, $0.icon - wanted.icon].allSatisfy { abs($0) < 0.001 } } ?? false
         }
 
         TouchFeed.shared.watch() // as if a window showed the drawing
@@ -249,6 +250,42 @@ enum SelfTest {
         check("a bloom swells and ends dark, and with Reduce Motion it only fades",
               usual.contains { $0.size > 1.05 } && calm.allSatisfy { abs($0.size - 1) < 0.001 } && isNear(usual.last, .init()) && isNear(calm.last, .init()),
               "ends at \(usual.last ?? .init()) and \(calm.last ?? .init())")
+
+        // What the drawing makes of it: every corner at the widest moment of its bloom, beside the same drawing with
+        // no light. Whatever differs between the two has to lie inside the trackpad's outline.
+        let pad = CGSize(width: 260, height: 260 * PadGeometry.fallback.heightMM / PadGeometry.fallback.widthMM), margin = 40.0
+        var drawn = KnurlSettings()
+        PadCorner.allCases.forEach { drawn[$0] = .mute }
+        func drawing(_ corners: [PadCorner: CornerLight]) -> NSBitmapImageRep? {
+            Snapshot.bitmap(of: TrackpadView(settings: drawn, corners: corners, style: .glow)
+                                .frame(width: pad.width, height: pad.height).padding(margin),
+                            size: CGSize(width: pad.width + 2 * margin, height: pad.height + 2 * margin), dark: true)
+        }
+        let bloom = CornerLight.fired(calm: false).held(after: 0.18)
+        // A point's width of slack, for the hairline on the outline.
+        let lit = pixelsLit(in: drawing(Dictionary(uniqueKeysWithValues: PadCorner.allCases.map { ($0, bloom) })), beside: drawing([:]),
+                            within: CGRect(origin: CGPoint(x: margin, y: margin), size: pad).insetBy(dx: -1, dy: -1))
+        check("the light of a corner that fires stays inside the trackpad's outline", lit.inside > 100 && lit.outside == 0,
+              "\(lit.inside) pixels lit inside the outline, \(lit.outside) past it")
+    }
+
+    /// How many pixels differ between two pictures of one size, inside a rectangle given in points and outside it.
+    /// Nothing inside and one outside if the pictures cannot be compared.
+    private static func pixelsLit(in one: NSBitmapImageRep?, beside other: NSBitmapImageRep?, within inner: CGRect) -> (inside: Int, outside: Int) {
+        guard let one, let other, one.pixelsWide == other.pixelsWide, one.pixelsHigh == other.pixelsHigh,
+              one.bytesPerRow == other.bytesPerRow, one.bitsPerPixel == other.bitsPerPixel,
+              let a = one.bitmapData, let b = other.bitmapData else { return (0, 1) }
+        let scale = CGFloat(one.pixelsWide) / one.size.width, bytes = one.bitsPerPixel / 8
+        var (inside, outside) = (0, 0)
+        for y in 0..<one.pixelsHigh {
+            for x in 0..<one.pixelsWide {
+                let at = y * one.bytesPerRow + x * bytes
+                // Two levels of slack: the same thing drawn twice can differ by one.
+                guard (0..<bytes).contains(where: { abs(Int(a[at + $0]) - Int(b[at + $0])) > 2 }) else { continue }
+                if inner.contains(CGPoint(x: (CGFloat(x) + 0.5) / scale, y: (CGFloat(y) + 0.5) / scale)) { inside += 1 } else { outside += 1 }
+            }
+        }
+        return (inside, outside)
     }
 
     /// The update check, with made-up answers standing in for GitHub. Nothing here uses the network, and nothing

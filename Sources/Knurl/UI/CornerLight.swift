@@ -10,16 +10,16 @@ struct CornerLight {
     struct Look: Animatable, Equatable {
         /// The light in the corner: how strong it is, and how large next to the size it is drawn at.
         var strength = 0.0, size = 1.0
-        /// How strong the light is that falls past the rim.
-        var spill = 0.0
+        /// How strong the flare round the corner's tip is, which only a bloom has.
+        var flare = 0.0
         /// The icon's colour: 0 is what it is at rest, 1 the accent, 2 white.
         var icon = 0.0
 
         var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
-            get { .init(.init(strength, size), .init(spill, icon)) }
+            get { .init(.init(strength, size), .init(flare, icon)) }
             set {
                 (strength, size) = (newValue.first.first, newValue.first.second)
-                (spill, icon) = (newValue.second.first, newValue.second.second)
+                (flare, icon) = (newValue.second.first, newValue.second.second)
             }
         }
     }
@@ -71,7 +71,7 @@ struct CornerLight {
                 LinearKeyframe(calm ? 1 : 1.1, duration: 0.18, timingCurve: ease)
                 LinearKeyframe(1, duration: 0.3, timingCurve: ease)
             }
-            KeyframeTrack(\.spill) {
+            KeyframeTrack(\.flare) {
                 LinearKeyframe(0.75, duration: 0.18, timingCurve: ease)
                 LinearKeyframe(0, duration: 1.32, timingCurve: ease)
             }

@@ -91,9 +91,15 @@ enum Snapshot {
     }
 
     private static func render(_ spec: Spec, dark: Bool, to file: URL) -> Bool {
-        let frame = NSRect(origin: .zero, size: spec.size)
-        let host = NSHostingView(rootView: spec.view()
-            .frame(width: spec.size.width, height: spec.size.height)
+        guard let png = bitmap(of: spec.view(), size: spec.size, dark: dark)?.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: file)) != nil
+    }
+
+    /// A view as it is drawn, with no window shown. The self-test measures such a picture too.
+    static func bitmap(of view: some View, size: CGSize, dark: Bool) -> NSBitmapImageRep? {
+        let frame = NSRect(origin: .zero, size: size)
+        let host = NSHostingView(rootView: view
+            .frame(width: size.width, height: size.height)
             .background(Theme.Palette.background)
             .environment(\.colorScheme, dark ? .dark : .light))
         host.frame = frame
@@ -103,10 +109,9 @@ enum Snapshot {
         host.layoutSubtreeIfNeeded()
         // Let SwiftUI finish its first layout, onAppear work and symbol loading.
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        guard let png = bitmap.representation(using: .png, properties: [:]) else { return false }
-        return (try? png.write(to: file)) != nil
+        return bitmap
     }
 }
 #endif
