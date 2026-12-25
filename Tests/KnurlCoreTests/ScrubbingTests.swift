@@ -548,6 +548,27 @@ private struct Hand {
         #expect(resting.playhead != nil)
     }
 
+    /// The player was read in time and then took a while to say that it is still at the same track.
+    @Test func aFlickThatHasMovedNothingWithinASecondMovesNothing() throws {
+        let music = try player("com.apple.Music"), song = try reading(60, of: 180, playing: false)
+        for (asked, moves) in [(0.7, true), (1.19, true), (1.21, false), (3, false)] {
+            var flick = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
+            nudge(&flick, at: 0.1)
+            flick.lifted(at: 0.2)
+            flick.answered(song, by: music, at: 0.6)
+            #expect((flick.step(at: asked) != .over) == moves, "\(asked)")
+        }
+        // One that the player has followed still arrives, however long the order before took.
+        var followed = try slide()
+        nudge(&followed, at: 1)
+        #expect(followed.step(at: 1) == .send(65))
+        _ = followed.moved(by: 0.5 / bottom, to: 0.5, at: 1.1)
+        _ = followed.moved(by: 0.5 / bottom, to: 0.5, at: 1.2)
+        followed.lifted(at: 1.2)
+        #expect(followed.step(at: 3) != .over)
+        #expect(followed.step(at: 3.1) == .over)
+    }
+
     @Test func aTrackThatRanOutUnderTheFingerIsLeftAlone() throws {
         var slide = try slide(from: 170, playing: true)
         nudge(&slide, at: 5)

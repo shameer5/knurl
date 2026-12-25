@@ -122,8 +122,8 @@ public struct ScrubSlide {
     /// it went 0.51 mm. Without this a finger that holds still would make the music jump twice a second.
     public static let slackMM = 0.5
 
-    /// How long after the finger has lifted the player's answer still counts, in seconds. A choice of feel: a flick
-    /// can be over before any player has answered, but a film that jumps two seconds after it has jumped by itself.
+    /// How long after the finger has lifted a slide can still begin to move the player, in seconds. A choice of feel: a
+    /// flick can be over before any player has answered, but a film that jumps two seconds after it has jumped by itself.
     public static let patience = 1.0
 
     /// nil until the player has answered, and for good if that was too late.
@@ -192,6 +192,8 @@ public struct ScrubSlide {
     /// the clock any more.
     public mutating func step(at time: Double) -> Step {
         guard let playhead else { return isLifted ? .over : .wait(nil) }
+        // One that the player has been following is another matter: it ends where the finger left it.
+        if lastSent == -.infinity, isTooLate(at: time) { return .over }
         if unsent, !playhead.hasRunOut(at: time) {
             let wait = lastSent + interval - time
             if wait > 0, !isLifted { return .wait(wait) }

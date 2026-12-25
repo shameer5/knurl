@@ -22,6 +22,8 @@ final class GestureRouter {
         let edge: PadEdge
         var slide: ScrubSlide
         let stirred = DispatchSemaphore(value: 0)
+        /// Whether the overlay has shown this one.
+        var isShown = false
 
         init(edge: PadEdge, slide: ScrubSlide) {
             self.edge = edge
@@ -233,7 +235,7 @@ final class GestureRouter {
                 Thread.sleep(forTimeInterval: 0.1)
             case .same:
                 silentSince = nil
-                if case let .send(place) = queue.sync(execute: { scrub.slide.step(at: now()) }), !Players.move(player, to: place) {
+                if case let .send(place) = queue.sync(execute: { self.stepAlong(scrub, at: now()) }), !Players.move(player, to: place) {
                     return queue.async { self.lost(player, scrub) }
                 }
                 // A track that plays runs on under a finger that rests, and so does what is shown of it.
@@ -242,23 +244,31 @@ final class GestureRouter {
         }
     }
 
-    private func found(_ player: Player, _ reading: PlayerReading, asOf time: Double, for scrub: Scrub) {
-        scrub.slide.answered(reading, by: player, at: time)
-        guard scrub.slide.playhead != nil else { return Log.add(.action, "\(scrub.edge.title) slide → \(player.id) answered too late") }
-        Log.add(.action, "\(scrub.edge.title) slide → playback position of \(player.id), "
-            + "\(Playhead.text(reading.position)) of \(Playhead.text(reading.length)), \(reading.isPlaying ? "playing" : "paused")")
-        if self.scrub === scrub {
-            Haptics.tick(.begin)
-            show(scrub, beginning: true)
-        } else if self.scrub == nil, active == nil, settings.showHUD, let playhead = scrub.slide.playhead {
-            // A quick flick can be over before the player has answered. It counts in full, and is shown for as long as
-            // any other, unless the next slide has the overlay by now.
+    /// The place that is about to be sent, worked out now. A quick flick can be over before the player has answered. It
+    /// counts in full, and is shown for as long as any other as it goes out, unless the next slide has the overlay by now.
+    private func stepAlong(_ scrub: Scrub, at time: Double) -> ScrubSlide.Step {
+        let step = scrub.slide.step(at: time)
+        if case .send = step, !scrub.isShown, self.scrub == nil, active == nil, settings.showHUD, let playhead = scrub.slide.playhead {
+            scrub.isShown = true
             let edge = scrub.edge
             DispatchQueue.main.async {
                 HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead)
                 HUD.shared.endMeter()
             }
         }
+        return step
+    }
+
+    private func found(_ player: Player, _ reading: PlayerReading, asOf time: Double, for scrub: Scrub) {
+        // The place is as old as the question about it, and the answer has taken its time as well.
+        if !scrub.slide.isTooLate(at: ProcessInfo.processInfo.systemUptime) { scrub.slide.answered(reading, by: player, at: time) }
+        guard scrub.slide.playhead != nil else { return Log.add(.action, "\(scrub.edge.title) slide → \(player.id) answered too late") }
+        Log.add(.action, "\(scrub.edge.title) slide → playback position of \(player.id), "
+            + "\(Playhead.text(reading.position)) of \(Playhead.text(reading.length)), \(reading.isPlaying ? "playing" : "paused")")
+        guard self.scrub === scrub else { return }
+        scrub.isShown = true
+        Haptics.tick(.begin)
+        show(scrub, beginning: true)
     }
 
     private func follow(_ scrub: Scrub, by delta: Double, to position: Double, at time: Double) {

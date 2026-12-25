@@ -331,6 +331,16 @@ extension SelfTest {
         _ = orders()
         Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
         check("a finger that trembles does not hide that the player has quit", wasLit && !isLit, "")
+        // The first is read in time and says too late that it is still there. The second is read too late.
+        let late = [0.26, 0.35].map { takes in
+            made.play(music, at: 60, of: 180, playing: true, takes: takes)
+            _ = made.told
+            slide(frames: 3, by: 0.1, pause: 0)
+            let lifted = ProcessInfo.processInfo.systemUptime
+            _ = orders()
+            return made.told.map { String(format: "%.2f s", $0.at - lifted) }
+        }
+        check("a flick moves nothing any more once the finger has been gone for a second", late == [[], []], "\(late)")
         // Another slide still has the player, and by the time this one gets its turn another app has come to the front.
         made.play(music, at: 60, of: 180, playing: true)
         fronts = []
