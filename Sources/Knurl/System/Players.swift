@@ -23,20 +23,23 @@ enum Players {
         NSRunningApplication.runningApplications(withBundleIdentifier: player.id).first { !$0.isTerminated }?.processIdentifier
     }
 
-    /// What there is to choose from as a slide begins. The self-test puts a scene of its own here.
-    static var look: (_ pinned: String?) -> ScrubScene = { pinned in
+    /// The app in front. The self-test says which one it is.
+    static var front: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+
+    /// What there is to choose from. The self-test puts a scene of its own here.
+    static var look: (_ pinned: String?, _ front: String?) -> ScrubScene = { pinned, front in
         let running = Player.all.compactMap { player in process(player).map { (player.id, $0) } }
         let heard = soundMakers
         // A pinned player that has left this Mac since pins nothing.
         let pinned = pinned.flatMap { id in running.contains { $0.0 == id } || Apps.url(of: id) != nil ? id : nil }
-        return ScrubScene(pinned: pinned, front: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                          running: Set(running.map(\.0)), sounding: Set(running.filter { heard.contains($0.1) }.map(\.0)))
+        return ScrubScene(pinned: pinned, front: front, running: Set(running.map(\.0)),
+                          sounding: Set(running.filter { heard.contains($0.1) }.map(\.0)))
     }
 
     /// Which player a slide moves and where it is, and when that was. Waits for the players: only on `queue`.
-    static func choose(pinned: String?) -> (choice: ScrubChoice, asOf: Double) {
+    static func choose(pinned: String?, front: String?) -> (choice: ScrubChoice, asOf: Double) {
         var asOf = 0.0
-        let choice = look(pinned).choose { player in
+        let choice = look(pinned, front).choose { player in
             let (answer, time) = ask(player)
             asOf = time
             return answer
@@ -106,6 +109,14 @@ enum Players {
         } catch {
             return error as? Failure == .late
         }
+    }
+
+    /// Whether a player has left the track that it was read in: it has quit, or the track it has now is of another
+    /// length. One that does not say is taken to be where it was. Waits for the player: only on `queue`.
+    static func hasLeft(_ reading: PlayerReading, _ player: Player) -> Bool {
+        guard let pid = process(player) else { return true }
+        guard let length = try? number(send(get(player.length), to: pid, waiting: toAnswer)) else { return false }
+        return reading.isOfAnotherTrack(length, mayBeMilliseconds: player.lengthMayBeMilliseconds)
     }
 
     enum Failure: Error, Equatable {

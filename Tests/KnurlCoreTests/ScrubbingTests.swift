@@ -73,6 +73,19 @@ private func reading(_ position: Double, of length: Double, playing: Bool = true
 
     /// A playhead a moment past the end is a rounding. One far past it means that the numbers are not what the
     /// table takes them for, and sending the player anywhere on their word would throw the user out of the track.
+    @Test func anotherTrackIsToldByItsLength() throws {
+        let song = try reading(178, of: 185.04)
+        for same in [185.04, 184.5, 185] { #expect(!song.isOfAnotherTrack(same)) }
+        for other in [3, 95, 183.9, 186.1, 240, 7200] { #expect(song.isOfAnotherTrack(other)) }
+        // Spotify, whichever unit it means.
+        #expect(!song.isOfAnotherTrack(185_040, mayBeMilliseconds: true))
+        #expect(!song.isOfAnotherTrack(185, mayBeMilliseconds: true))
+        #expect(song.isOfAnotherTrack(95_000, mayBeMilliseconds: true))
+        #expect(song.isOfAnotherTrack(240, mayBeMilliseconds: true))
+        // One that does not say in this moment has not said that it is at another.
+        for nothing in [0, -1, .nan, .infinity] as [Double] { #expect(!song.isOfAnotherTrack(nothing)) }
+    }
+
     @Test func numbersThatDoNotFitTogetherAreRefused() {
         #expect(PlayerReading(position: 185.4, length: 185, isPlaying: true)?.position == 185)
         #expect(PlayerReading(position: 42_500, length: 185, isPlaying: true) == nil)
@@ -431,7 +444,7 @@ private struct Hand {
     @Test func aFingerThatHasNotMovedSendsNothing() throws {
         var slide = try slide()
         #expect(slide.step(at: 1) == .wait(nil))
-        slide.lifted()
+        slide.lifted(at: 2)
         #expect(slide.step(at: 2) == .over)
     }
 
@@ -456,7 +469,7 @@ private struct Hand {
         #expect(slide.step(at: 1) == .send(65))
         _ = slide.moved(by: -20 / bottom, to: 0.5, at: 2)
         #expect(slide.step(at: 1.05) != .over)
-        slide.lifted()
+        slide.lifted(at: 1.06)
         #expect(slide.step(at: 1.06) == .send(55))
         #expect(slide.step(at: 1.07) == .over)
     }
@@ -466,7 +479,7 @@ private struct Hand {
         var slide = try slide(playing: true)
         nudge(&slide, at: 1)
         #expect(slide.step(at: 1) == .send(66))
-        slide.lifted()
+        slide.lifted(at: 6)
         #expect(slide.step(at: 6) == .over)
     }
 
@@ -481,7 +494,7 @@ private struct Hand {
         var early = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
         for step in 1...20 { _ = early.moved(by: 1 / bottom, to: 0.5, at: Double(step) * 0.05) }
         #expect(early.playhead == nil)
-        early.lifted()
+        early.lifted(at: 1)
         early.answered(try reading(60, of: 180, playing: false), by: try player("com.apple.Music"), at: 1.2)
         #expect(early.step(at: 1.2) == .send(70))
         #expect(early.step(at: 1.3) == .over)
@@ -494,6 +507,24 @@ private struct Hand {
     }
 
     /// The next track has begun by then, and a place in this one means nothing there.
+    /// The player was slow, or an earlier slide was still waiting for it. By now the finger is somewhere else.
+    @Test func anAnswerLongAfterTheFingerHasLiftedMovesNothing() throws {
+        let music = try player("com.apple.Music"), song = try reading(60, of: 180)
+        for (answered, counts) in [(0.4, true), (1.1, true), (1.3, false), (5, false)] {
+            var flick = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
+            _ = flick.moved(by: 0.2, to: 0.5, at: 0.1)
+            flick.lifted(at: 0.2)
+            #expect(flick.isTooLate(at: answered) == !counts)
+            flick.answered(song, by: music, at: answered)
+            #expect((flick.playhead != nil) == counts)
+            #expect((flick.step(at: answered) != .over) == counts)
+        }
+        var resting = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
+        #expect(!resting.isTooLate(at: 60)) // a finger that is still down waits for as long as it likes
+        resting.answered(song, by: music, at: 60)
+        #expect(resting.playhead != nil)
+    }
+
     @Test func aTrackThatRanOutUnderTheFingerIsLeftAlone() throws {
         var slide = try slide(from: 170, playing: true)
         nudge(&slide, at: 5)
@@ -501,7 +532,7 @@ private struct Hand {
         _ = slide.moved(by: -50 / bottom, to: 0.1, at: 8)
         #expect(slide.step(at: 8) == .wait(nil))
         #expect(slide.playhead?.place(at: 8) == 180)
-        slide.lifted()
+        slide.lifted(at: 8.1)
         #expect(slide.step(at: 8.1) == .over)
     }
 
@@ -579,7 +610,7 @@ private struct Hand {
                     if before != nil, slide.playhead != before { lastMove = time }
                     if time >= lifts {
                         isLifted = true
-                        slide.lifted()
+                        slide.lifted(at: time)
                     }
                     if isWaiting, isLifted || lastMove == time { nextStep = time }
                 }

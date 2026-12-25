@@ -38,8 +38,8 @@ enum PlayerProbe {
 
     static func list() -> Int32 {
         checkIn()
-        let pinned = SettingsStore.shared.settings.playbackPlayer
-        let scene = Players.look(pinned)
+        let pinned = SettingsStore.shared.settings.playbackPlayer, front = Players.front()
+        let scene = Players.look(pinned, front)
         for player in Players.installed {
             say("\(name(player)), \(player.id)")
             guard let pid = Players.process(player) else { say("  not open"); continue }
@@ -61,7 +61,7 @@ enum PlayerProbe {
             case let other: say("  read as \(other)")
             }
         }
-        switch Players.choose(pinned: pinned).choice {
+        switch Players.choose(pinned: pinned, front: front).choice {
         case let .scrub(player, _): say("a slide would move \(name(player))")
         case let .notOpen(player): say("a slide would say that \(name(player)) is not open")
         case let .notConnected(player): say("a slide would ask to connect \(name(player))")
@@ -79,7 +79,9 @@ enum PlayerProbe {
             return finish()
         }
         var chosen = named
-        if chosen == nil, case let .scrub(player, _) = Players.choose(pinned: SettingsStore.shared.settings.playbackPlayer).choice { chosen = player }
+        if chosen == nil, case let .scrub(player, _) = Players.choose(pinned: SettingsStore.shared.settings.playbackPlayer, front: Players.front()).choice {
+            chosen = player
+        }
         guard let player = chosen else {
             say("nothing to scrub: play something in a connected player, or name one")
             return finish()

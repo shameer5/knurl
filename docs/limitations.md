@@ -21,6 +21,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - A video in a browser, Podcasts and IINA are out of its reach. The private framework behind macOS's own Now Playing controls has answered nobody but Apple's apps since macOS 15.4, and no public way to move whatever is playing was found.
   - Something with no length, such as a radio station, has nothing to scrub.
   - The player is asked where it is once, as the slide begins. If it plays faster or slower than normal, or something else moves it in the middle of a slide, the overlay shows the place that Knurl worked out and not the player's own.
+  - Knurl tells one track from the next by its length and by nothing else. If the next one comes on in the middle of a slide and is as long, to the second, it is taken for the same and moved.
   - macOS says whether Knurl may control a player only while that player is open. Of a closed one Settings can say no more than that it is not open.
 - **Mute Microphone** uses the microphone's own mute switch. A microphone without one cannot be muted, and nothing on screen shows that the microphone is still muted later.
 - **Run Shortcut** shows the shortcut's name as soon as it starts. A second label appears only if the shortcut fails.
@@ -50,7 +51,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - what the rows in Settings say after an update, and after Knurl has been switched off for a player in System Settings;
   - whether a player that hangs is given up in time. The waits are macOS's to keep, and it does not keep them towards one's own process, which is where they were tried;
   - what others report of these players and was not seen here. The first release of macOS 26 is said to have let no other app read a song that Music streams and that is not in the library, which would leave nothing to scrub, until 26.1 or 26.3. Spotify is said to give a wrong place while it fades one song into the next;
-  - a player whose sound comes from a speaker in another room, two that play at once, and one that quits in the middle of a slide;
+  - a player whose sound comes from a speaker in another room, two that play at once, and one that quits or goes on to the next song in the middle of a slide;
   - the lock screen;
   - macOS 14 and 15. Apple does not write since which version macOS says which app is making sound. Where it does not, the players are asked in the table's order;
   - the feel. How far a slide goes was worked out from recorded strokes and a made-up hand, and nobody has scrubbed with it.

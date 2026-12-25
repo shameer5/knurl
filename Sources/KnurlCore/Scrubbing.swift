@@ -50,8 +50,8 @@ struct SlideSpeed {
     }
 }
 
-/// Where a player is in its track while a finger slides. Nobody asks the player again: a track that plays runs on
-/// with the clock, so this does too.
+/// Where a player is in its track while a finger slides. The player is not asked for that again: a track that plays
+/// runs on with the clock, so this does too.
 public struct Playhead: Equatable, Sendable {
     public let length: Double
     public let isPlaying: Bool
@@ -122,7 +122,11 @@ public struct ScrubSlide {
     /// it went 0.51 mm. Without this a finger that holds still would make the music jump twice a second.
     public static let slackMM = 0.5
 
-    /// nil until the player has answered.
+    /// How long after the finger has lifted the player's answer still counts, in seconds. A choice of feel: a flick
+    /// can be over before any player has answered, but a film that jumps two seconds after it has jumped by itself.
+    public static let patience = 1.0
+
+    /// nil until the player has answered, and for good if that was too late.
     public private(set) var playhead: Playhead?
     /// How far past an end the finger has pushed, as a share of the edge. For the meter, as with a level.
     public private(set) var overshoot = 0.0
@@ -141,7 +145,8 @@ public struct ScrubSlide {
     private var interval = 0.0
     private var lastSent = -Double.infinity
     private var unsent = false
-    private var isLifted = false
+    private var liftedAt: Double?
+    private var isLifted: Bool { liftedAt != nil }
 
     /// `edgeMM` is the part of the edge that a finger can use. `time` is when the slide began.
     public init(edgeMM: Double, mode: SlideMode, sensitivity: Double, at time: Double) {
@@ -167,6 +172,7 @@ public struct ScrubSlide {
 
     /// The player has said where it was at `time`. What the finger has done so far counts from there.
     public mutating func answered(_ reading: PlayerReading, by player: Player, at time: Double) {
+        guard !isTooLate(at: time) else { return }
         let playhead = Playhead(reading, earliest: player.earliest, at: time)
         self.playhead = playhead
         interval = player.interval
@@ -175,7 +181,10 @@ public struct ScrubSlide {
         early = []
     }
 
-    public mutating func lifted() { isLifted = true }
+    public mutating func lifted(at time: Double) { liftedAt = time }
+
+    /// Whether the finger has been gone for so long that nobody would know any more what moved the playhead.
+    public func isTooLate(at time: Double) -> Bool { liftedAt.map { time - $0 > Self.patience } ?? false }
 
     /// What to do now. `send` counts as done, so the next step is asked for once the player has taken it: one
     /// message is under way at a time, and none leaves sooner than the player's interval after the last. The place

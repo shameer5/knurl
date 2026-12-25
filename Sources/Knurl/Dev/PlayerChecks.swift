@@ -72,12 +72,12 @@ extension SelfTest {
     /// The playback position, without a player: no event leaves this process.
     static func playerChecks(_ check: (String, Bool, String) -> Void) {
         let made = MadeUpPlayer()
-        let real = (Players.process, Players.look)
+        let real = (Players.process, Players.look, Players.front)
         Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
         made.listen(true)
         defer {
             made.listen(false)
-            (Players.process, Players.look) = real
+            (Players.process, Players.look, Players.front) = real
         }
         let music = Player.all[0]
 
@@ -159,9 +159,9 @@ extension SelfTest {
 
         // The real look around, at the start of every slide: who runs, who is in front, who makes sound.
         Players.process = real.0
-        var scene = real.1(nil)
+        var scene = real.1(nil, real.2())
         let before = ProcessInfo.processInfo.systemUptime
-        for _ in 0..<5 { scene = real.1(nil) }
+        for _ in 0..<5 { scene = real.1(nil, real.2()) }
         let took = (ProcessInfo.processInfo.systemUptime - before) / 5
         Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
         check("what there is to choose from is seen without asking any app, and at once",
@@ -172,16 +172,22 @@ extension SelfTest {
         var settings = KnurlSettings()
         (settings.showHUD, settings.haptics, settings.bottomEdge) = (false, false, .playback)
         GestureRouter.shared.apply(settings)
-        Players.look = { _ in ScrubScene(front: nil, running: [music.id], sounding: [music.id]) }
+        var fronts: [String?] = []
+        Players.look = { _, front in
+            fronts.append(front)
+            return ScrubScene(front: nil, running: [music.id], sounding: [music.id])
+        }
         var shown: [Double] = []
         let watching = TouchFeed.shared.$slide.sink { if let level = $0?.level { shown.append(level) } }
         defer { watching.cancel() }
+        func told() -> [Double] { made.heard.compactMap { $0.paramDescriptor(forKeyword: AEKeyword(keyAEData))?.doubleValue } }
+        /// Once the finger has lifted: every place the player was sent to since the last look.
         func orders() -> [Double] {
             GestureRouter.shared.flush()
             Players.queue.sync {}
             GestureRouter.shared.flush()
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            return made.heard.compactMap { $0.paramDescriptor(forKeyword: AEKeyword(keyAEData))?.doubleValue }
+            return told()
         }
         func slide(frames: Int, by share: Double, pause: Double) {
             GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2)])
@@ -194,12 +200,12 @@ extension SelfTest {
         _ = made.heard
         made.play(music, at: 60, of: 180, playing: true, takes: 0.02)
         slide(frames: 80, by: 0.004, pause: 0.008)
-        let told = orders()
+        let sent = orders()
         // The meter shows a share of what a slide can reach, which ends two seconds short of this track's end.
         let last = (shown.last ?? 0) * 178
         check("a slide moves the player along with the finger, a few times a second, and leaves it where the overlay ended",
-              (2...5).contains(told.count) && told == told.sorted() && abs((told.last ?? 0) - last) < 0.2 && last > 65,
-              told.map { String(format: "%.1f", $0) }.joined(separator: ", ") + String(format: " s; the overlay ended at %.1f s", last))
+              (2...5).contains(sent.count) && sent == sent.sorted() && abs((sent.last ?? 0) - last) < 0.2 && last > 65,
+              sent.map { String(format: "%.1f", $0) }.joined(separator: ", ") + String(format: " s; the overlay ended at %.1f s", last))
         // A finger that has rested for a while and moves on. Its new place must not wait for anybody to look again.
         made.play(music, at: 60, of: 180, playing: true)
         GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2), .slideChanged(.bottom, delta: 0.05, position: 0.25)])
@@ -207,9 +213,49 @@ extension SelfTest {
         _ = made.heard
         GestureRouter.shared.handle([.slideChanged(.bottom, delta: 0.05, position: 0.3)])
         Thread.sleep(forTimeInterval: 0.04)
-        let atOnce = made.heard.count
+        let atOnce = told().count
         GestureRouter.shared.handle([.slideEnded(.bottom)])
         check("a finger that rested and moves on is followed at once", atOnce == 1 && orders().isEmpty, "")
+        // The next song comes on under the finger: somebody asked for it, or the player faded into it early.
+        made.play(music, at: 60, of: 180, playing: true)
+        GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2), .slideChanged(.bottom, delta: 0.05, position: 0.25)])
+        Thread.sleep(forTimeInterval: 0.1)
+        let first = told().count
+        made.play(music, at: 3, of: 240, playing: true)
+        GestureRouter.shared.handle([.slideChanged(.bottom, delta: 0.05, position: 0.3), .slideEnded(.bottom)])
+        let next = orders()
+        check("a song that comes on under the finger is not sent anywhere", first == 1 && next.isEmpty, "\(first), \(next)")
+        var wrongly: [String] = []
+        for (what, ends, happens) in [("quits", true, { Players.process = { _ in nil } }),
+                                      ("goes on to the next song", true, { made.play(music, at: 3, of: 240, playing: true) }),
+                                      ("says nothing for a moment", false, { made.play(music, error: errAENoSuchObject) })] {
+            made.play(music, at: 60, of: 180, playing: true)
+            GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2), .slideChanged(.bottom, delta: 0.05, position: 0.25)])
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            let isShown = TouchFeed.shared.slide != nil
+            happens()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            if !isShown || (TouchFeed.shared.slide == nil) != ends { wrongly.append(what) }
+            GestureRouter.shared.handle([.slideEnded(.bottom)])
+            _ = orders()
+            Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
+        }
+        check("under a resting finger a slide ends when the player quits or goes on to the next song, and not when it is silent for a moment",
+              wrongly.isEmpty, wrongly.joined(separator: ", "))
+        // Another slide still has the player, and by the time this one gets its turn another app has come to the front.
+        made.play(music, at: 60, of: 180, playing: true)
+        fronts = []
+        Players.front = { "as it began" }
+        Players.queue.async { Thread.sleep(forTimeInterval: 0.2) }
+        slide(frames: 3, by: 0.1, pause: 0)
+        GestureRouter.shared.flush()
+        Players.front = { "later" }
+        _ = orders()
+        check("the app in front is the one that was there as the slide began", fronts == ["as it began"], "\(fronts.map { $0 ?? "none" })")
+        Players.queue.async { Thread.sleep(forTimeInterval: 1.2) }
+        shown = []
+        slide(frames: 3, by: 0.1, pause: 0)
+        check("a slide whose turn comes long after the finger has gone moves nothing", orders().isEmpty && shown.isEmpty, "")
         made.play(music, at: 60, of: 180, playing: true, takes: 0.05)
         slide(frames: 3, by: 0.1, pause: 0)
         check("a flick that is over before the player has answered arrives all the same, once", orders().count == 1, "")
@@ -220,6 +266,12 @@ extension SelfTest {
         made.play(music, at: 60, of: 180, error: errAEEventNotPermitted)
         slide(frames: 10, by: 0.01, pause: 0.002)
         check("nothing is sent to a player that Knurl may not control", orders().isEmpty && shown.isEmpty, "")
+        // With two trackpads, a slide on the other one was under way and has lost its turn to this one.
+        TouchFeed.shared.slide = .init(edge: .left, target: .volume, level: 0.43)
+        slide(frames: 10, by: 0.01, pause: 0.002)
+        _ = orders()
+        check("a slide that finds no player leaves no other slide lit in Settings", TouchFeed.shared.slide == nil, "")
+        TouchFeed.shared.slide = nil
         GestureRouter.shared.apply(KnurlSettings())
     }
 

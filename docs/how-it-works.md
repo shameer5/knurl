@@ -91,16 +91,17 @@ These numbers are a choice of feel. The speeds were set against 31 recorded stro
 
 - Sensitivity multiplies all of it. In absolute mode the place you touch is the place in the track, and neither the speed nor the sensitivity plays a part.
 - A finger has to move half a millimetre to count as having moved. The longest wander of a resting finger in the recordings was that long, and without this the music would jump under a finger that holds still.
-- A slide takes the playhead no nearer to the end than two seconds, or a tenth of a clip shorter than twenty, because at the end a player goes on to the next track. If the track plays to its end under a resting finger, the rest of that slide moves nothing: what plays then is another track.
+- A slide takes the playhead no nearer to the end than two seconds, or a tenth of a clip shorter than twenty, because at the end a player goes on to the next track. If the track ends under the finger, the rest of that slide moves nothing: what plays then is another one.
 - The trackpad ticks as for a level: at every tenth of the track and at both ends.
 
 ### What the player is asked and told
 
-- As the slide begins: how long the track is, where the playhead is, and whether it plays. After that Knurl does not ask again. It works out the rest from the finger and the clock, so what the overlay shows is where the player was sent.
+- As the slide begins: how long the track is, where the playhead is, and whether it plays. Where the playhead is after that Knurl works out from the finger and the clock, so what the overlay shows is where the player was sent.
+- During the slide, one of the three again: how long the track is, before each order and four times a second while the finger rests. Another length means that another track has come on, because somebody asked for the next one or the player faded into it early. The slide ends there, and nothing in the new track is moved.
 - While the finger moves: where to go, at most four times a second for Music, Spotify and TV, and ten times for QuickTime Player and VLC. The next place is sent only when the player has taken the last one, and it is always the newest.
-- When the finger lifts: the last place, unless it has been sent already. A slide that begins before that has arrived waits for it and starts from there.
-- What the finger did before the player had answered is not lost. It counts from where the player says it was, even if the finger has lifted by then.
-- A player has half a second to answer a question and is passed over after that. It has two seconds to go where it is sent, and the overlay follows the finger all the while. If it quits, closes the track or is taken away from Knurl in System Settings, the slide ends there.
+- When the finger lifts: the last place, unless it has been sent already. A slide that begins before that has arrived waits for it and starts from there. It still goes by the app that was in front when it began.
+- What the finger did before the player had answered is not lost. It counts from where the player says it was, even if the finger has lifted by then. An answer that comes more than a second after that is too late, and nothing moves.
+- A player has half a second to answer a question and is passed over after that. It has two seconds to go where it is sent, and the overlay follows the finger all the while. If it quits, the slide ends there; if it closes the track or is taken away from Knurl in System Settings, at the next order.
 - Every event goes to a process that is running, by its number. One addressed to an app by name would open it. Only the Connect button in Settings opens a player, because macOS cannot ask about one that is not open.
 - No slide makes macOS ask for permission. An event to a player that was never connected comes back refused.
 - Spotify's dictionary gives a track's length in seconds and people report milliseconds. A length of ten thousand or more is taken for milliseconds, unless the playhead would then be past the end.
