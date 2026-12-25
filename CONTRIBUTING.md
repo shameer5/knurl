@@ -8,7 +8,7 @@ Open an issue with the bug form. The things that make a report useful:
 
 - The Mac model, the macOS version and the Knurl version (Settings, General).
 - What you did, what you expected and what happened instead.
-- For a gesture that misfired or was missed: a diagnostic report from the dev build. In its debug console, Status, "Copy diagnostic report" copies a text report and saves the last minute or so of touches to a file in `~/Library/Logs/Knurl`. Read both before you post them. They hold no password and no key you pressed. The report does list your Knurl settings, which name the apps and shortcuts your corners use, and the last 200 lines of the log. With taps beside the trackpad on, the log has a line for every knock the case took, and hard typing knocks it: the lines say when, not which keys.
+- For a gesture that misfired or was missed: a diagnostic report from the dev build. In its debug console, Status, "Copy diagnostic report" copies a text report and saves the last minute or so of touches to a file in `~/Library/Logs/Knurl`. Read both before you post them. They hold no password and no key you pressed. The report does list your Knurl settings, which name the apps and shortcuts your corners use and the player you picked for scrubbing, and the last 200 lines of the log. Of scrubbing the log says when an edge did it, and not which player that was, what was on or where it stood. With taps beside the trackpad on, the log has a line for every knock the case took, and hard typing knocks it: the lines say when, not which keys.
 
 Anything that touches the password or the lock screen goes through [SECURITY.md](SECURITY.md), not a public issue.
 

@@ -320,7 +320,7 @@ final class PlayerList: ObservableObject {
         guard !isFixed, connecting == nil else { return }
         connecting = row.id
         Players.connect(row.player) { standing in
-            Log.add(.action, "\(row.id) after Connect: \(standing)")
+            Log.add(.action, "Connect in Settings → \(standing)")
             self.connecting = nil
             self.refresh()
         }

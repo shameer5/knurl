@@ -184,6 +184,7 @@ extension SelfTest {
               took < 0.1 && scene.running.isSubset(of: Set(Player.all.map(\.id))) && scene.sounding.isSubset(of: scene.running),
               String(format: "%.0f ms, %d open, %d making sound", took * 1000, scene.running.count, scene.sounding.count))
 
+        let quiet = Log.store.lines.last?.id ?? -1
         // A whole slide, from the recognizer's events to the last order.
         var settings = KnurlSettings()
         (settings.showHUD, settings.haptics, settings.bottomEdge) = (false, false, .playback)
@@ -387,6 +388,10 @@ extension SelfTest {
         _ = orders()
         check("a slide that finds no player leaves no other slide lit in Settings", TouchFeed.shared.slide == nil, "")
         TouchFeed.shared.slide = nil
+        // The last lines of the log are in the report that people post. What somebody listens to is not for that.
+        let said = Log.store.lines.filter { $0.id > quiet && $0.message.contains("slide") }.map(\.message)
+        let telling = said.filter { line in [music.id, Apps.name(of: music.id) ?? music.id, "playing", "paused"].contains(where: line.contains) || line.contains(where: \.isNumber) }
+        check("the log says that an edge scrubbed, and neither which player it was nor where that stood", !said.isEmpty && telling.isEmpty, "\(Set(telling).sorted().prefix(3))")
         GestureRouter.shared.apply(KnurlSettings())
     }
 

@@ -227,10 +227,10 @@ final class GestureRouter {
             }
             let asked = now()
             switch Players.track(of: player, readAs: reading) {
-            case .gone: return queue.async { self.lost(player, scrub) }
+            case .gone: return queue.async { self.lost(scrub) }
             case .unsaid:
                 let since = silentSince ?? asked
-                guard now() - since < ScrubSlide.patience else { return queue.async { self.lost(player, scrub) } }
+                guard now() - since < ScrubSlide.patience else { return queue.async { self.lost(scrub) } }
                 silentSince = since
                 Thread.sleep(forTimeInterval: 0.1)
             case let .same(isPlaying):
@@ -239,7 +239,7 @@ final class GestureRouter {
                     scrub.slide.heard(isPlaying: isPlaying, at: now())
                     return self.stepAlong(scrub, at: now())
                 }
-                if case let .send(place) = step, !Players.move(player, to: place) { return queue.async { self.lost(player, scrub) } }
+                if case let .send(place) = step, !Players.move(player, to: place) { return queue.async { self.lost(scrub) } }
                 // A track that plays runs on under a finger that rests, and so does what is shown of it.
                 queue.async { self.show(scrub) }
             }
@@ -261,12 +261,12 @@ final class GestureRouter {
         return step
     }
 
+    /// The log is told that an edge scrubs and why one does not, here and below, and neither which player it is nor where
+    /// that stands: its last lines go into reports that people post.
     private func found(_ player: Player, _ reading: PlayerReading, asOf time: Double, for scrub: Scrub) {
         // The place is as old as the question about it, and the answer has taken its time as well.
         if !scrub.slide.isTooLate(at: ProcessInfo.processInfo.systemUptime) { scrub.slide.answered(reading, by: player, at: time) }
-        guard scrub.slide.playhead != nil else { return Log.add(.action, "\(scrub.edge.title) slide → \(player.id) answered too late") }
-        Log.add(.action, "\(scrub.edge.title) slide → playback position of \(player.id), "
-            + "\(Playhead.text(reading.position)) of \(Playhead.text(reading.length)), \(reading.isPlaying ? "playing" : "paused")")
+        Log.add(.action, "\(scrub.edge.title) slide → playback position" + (scrub.slide.playhead == nil ? ": the player answered too late" : ""))
         guard self.scrub === scrub else { return }
         scrub.isShown = true
         Haptics.tick(.begin)
@@ -299,9 +299,7 @@ final class GestureRouter {
     private func endScrub() {
         guard let ended = scrub else { return }
         scrub = nil
-        Log.add(.action, "\(ended.edge.title) slide ended" + (ended.slide.playhead.map {
-            " at \(Playhead.text($0.place(at: ProcessInfo.processInfo.systemUptime)))"
-        } ?? ""))
+        Log.add(.action, "\(ended.edge.title) slide ended")
         DispatchQueue.main.async {
             HUD.shared.endMeter()
             TouchFeed.shared.slide = nil
@@ -310,16 +308,17 @@ final class GestureRouter {
 
     /// There is no player to move, and the overlay says why.
     private func giveUp(_ scrub: Scrub, _ why: ScrubChoice) {
-        func name(_ player: Player) -> String { Apps.name(of: player.id) ?? player.id }
-        let edge = scrub.edge
         // Which players somebody has is nothing for a lock screen to say.
-        let isLocked = Session.isLocked
-        let note = switch why {
-        case let .notOpen(player) where !isLocked: "\(name(player)) is not open"
-        case let .notConnected(player) where !isLocked: "Connect \(name(player)) in Settings"
-        default: "Nothing to scrub"
+        let edge = scrub.edge, isLocked = Session.isLocked
+        func note(calling name: (String) -> String) -> String {
+            switch why {
+            case let .notOpen(player) where !isLocked: "\(name(player.id)) is not open"
+            case let .notConnected(player) where !isLocked: "Connect \(name(player.id)) in Settings"
+            default: "Nothing to scrub"
+            }
         }
-        Log.add(.action, "\(edge.title) slide → playback position: \(note)")
+        Log.add(.action, "\(edge.title) slide → playback position: \(note { _ in "the app" })")
+        let note = note { Apps.name(of: $0) ?? $0 }
         if self.scrub === scrub {
             MultitouchBridge.shared.refusePointerHold()
             self.scrub = nil
@@ -333,8 +332,8 @@ final class GestureRouter {
 
     /// The player quit under the finger, is at another track by now, was taken away from Knurl in System Settings, or
     /// has said nothing for a second.
-    private func lost(_ player: Player, _ scrub: Scrub) {
-        Log.add(.action, "\(player.id) has quit, is at another track, may not be controlled any more or does not answer")
+    private func lost(_ scrub: Scrub) {
+        Log.add(.action, "\(scrub.edge.title) slide: the player has quit, is at another track, may not be controlled any more or does not answer")
         guard self.scrub === scrub else { return }
         MultitouchBridge.shared.refusePointerHold()
         endScrub()

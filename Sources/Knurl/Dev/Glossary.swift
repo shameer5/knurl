@@ -166,7 +166,7 @@ enum Glossary {
                  whereToLook: "Settings, Gestures, Playback. Players.swift in KnurlCore has a row for each."),
             Term(name: "Which player", alsoSaid: ["automatic", "pinned player"],
                  meaning: "Decided as each slide begins: the player picked in Settings and no other; or, with Automatic, the one in front, playing or paused; or else one that plays behind what is in front. One that is paused behind another app is left alone.",
-                 whereToLook: "Settings, Gestures, Playback: Player. Debug console, Log: \"slide → playback position of\"."),
+                 whereToLook: "Settings, Gestures, Playback: Player. Terminal: Knurl --players (dev build) says which one a slide would move."),
             Term(name: "Connect", alsoSaid: ["allow", "the Automation permission"],
                  meaning: "Having macOS ask, once for each player, whether Knurl may control it. Only the Connect button does that. A slide never does: on a player that is not connected it moves nothing, and the overlay says where to connect it.",
                  whereToLook: "Settings, Gestures, Playback. System Settings, Privacy & Security, Automation."),
