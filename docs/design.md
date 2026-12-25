@@ -37,7 +37,7 @@ The keyline is `solid + clear + max(0, rim − solid − clear) × (1 − 1/√2
 
 While a slide runs, a meter appears at the screen edge that matches the trackpad edge under the finger: right edge of the trackpad, right edge of the screen. A corner action shows a short label in the matching screen corner. Both are always dark with white text, because they float over whatever is on the screen. The number in the meter is drawn twice, white above the fill and dark inside it, so it stays readable as the level passes through it.
 
-At the lock screen both look the same. What belongs at the middle of the bottom edge sits higher there, above the account's picture and the password field.
+At the lock screen both are drawn the same way. What belongs at the middle of the bottom edge sits higher there, to clear the account's picture and the password field.
 
 ## The icon
 

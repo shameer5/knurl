@@ -12,8 +12,8 @@ Only the latest release is supported.
 
 - The password being typed anywhere but the lock screen of your own session, or being readable by another app or another copy of Knurl without the keychain asking.
 - A way to make Knurl type the password over and over, or to make it act while the Mac is locked beyond this: with unlocking on, three taps type the password, waking the display first if it is dark; an edge slide changes the level its edge is set to (volume, brightness or the keyboard backlight); and a corner or a tap mutes, plays or pauses, and skips to the next or previous track.
-- Knurl showing anything in front of the lock screen but the level meter of an edge slide and the labels of those four actions, or a window of its taking a click or a key there.
-- Anything from the motion sensor or the trackpad leaving the Mac, or being stored by the app you download. The developer build records both to files when asked, and keeps a journal of the taps it heard without being asked; that is what it is for.
+- Knurl showing anything in front of the lock screen but the level meter of an edge slide and the labels of those four actions, among them the two that say why one could not run, or a window of its taking a click or a key there.
+- Anything from the motion sensor or the trackpad leaving the Mac, or being stored by the app you download. The developer build records both to files when asked. Without being asked it keeps a journal of the taps it heard and, while the Mac is locked, of the edge or corner a touch came down in and what a slide did; that is what it is for.
 - A gesture or a setting that makes Knurl run something its owner did not choose.
 - The update check sending anything but its one fixed question, asking anyone but GitHub, opening an address taken from the answer, or downloading or running anything.
 
