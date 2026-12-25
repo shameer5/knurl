@@ -178,7 +178,7 @@ The pictures on this page are drawn by the app itself, off screen, where Liquid 
 
 Version 0.1.0, and early. Knurl has been built and used on one Mac so far: a MacBook Air (13-inch, M4) on macOS 26.
 
-- **Private frameworks.** Touches, haptics, display brightness and the keyboard backlight come from frameworks Apple does not document. Knurl therefore cannot go on the Mac App Store, and a macOS update may break it.
+- **Private frameworks.** Touches, haptics, display brightness, the keyboard backlight and the overlay in front of the lock screen come from frameworks Apple does not document. Knurl therefore cannot go on the Mac App Store, and a macOS update may break it.
 - **Not notarized, not sandboxed,** and ad-hoc signed unless you sign it yourself.
 - **Not proven yet:** brightness on a monitor that is not Apple's, the look on macOS 14 and 15, and Intel Macs.
 - **Not new.** BetterTouchTool offers edge-slide gestures among much else. Knurl is a small, focused take on the idea.

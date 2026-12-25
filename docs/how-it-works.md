@@ -24,7 +24,7 @@ MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit
 3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, runs corner actions, drives the HUD and fires haptics, and it tells the trackpad drawing which edge and which corner to light through `TouchFeed`. The fingers on the drawing come from the bridge itself.
 4. A click tap (`ClickTap`, a `CGEventTap`) lets the engine swallow clicks that land in an active corner. The tap needs Accessibility, and so does sending media keys and shortcuts.
 
-`SystemLevels` reaches each level its own way: CoreAudio for volume, the private DisplayServices framework for the brightness of Apple's displays, DDC/CI through IOKit's private IOAVService calls for other monitors, and the private CoreBrightness framework for the keyboard backlight.
+`SystemLevels` reaches each level its own way: CoreAudio for volume, the private DisplayServices framework for the brightness of Apple's displays, DDC/CI through IOKit's private IOAVService calls for other monitors, and the private CoreBrightness framework for the keyboard backlight. The HUD needs a private one for a single thing, to show in front of the lock screen: SkyLight, an app's side of the window server.
 
 The private frameworks are loaded with `dlopen` and their symbols are looked up by name, so a symbol that disappears in a future macOS disables one feature instead of stopping the app from launching.
 
@@ -52,6 +52,7 @@ Every number in them was measured, on one MacBook Air (13-inch, M4) lying on a d
 - `TickGate` in `KnurlCore` decides when a slide ticks: once for each tenth it crosses and once on reaching either end.
 - `ShortcutsApp` lists and runs shortcuts through `/usr/bin/shortcuts`.
 - `Unlock` keeps the login password in the keychain and types it at the lock screen. When Knurl opens with unlocking on, and when three taps find a password that cannot be read, it removes one that another copy of Knurl saved and switches unlocking off. `SavedPassword` in `KnurlCore` decides whether another copy saved it: only if the keychain refuses it (`errSecAuthFailed`) and says that it is unlocked. [Unlocking with a tap](unlock.md) covers it.
+- `LockScreenSpace` holds the overlay in front of the lock screen. [While the Mac is locked](#while-the-mac-is-locked) covers it.
 - `Updater` asks GitHub once a day for the newest version's number, and `UpdateCheck` in `KnurlCore` decides what the answer means: which version is newer, when to ask again, and when Knurl may still say it is up to date. A pre-release is never offered.
 
 ## What keeps it from firing by accident
@@ -95,6 +96,16 @@ A corner tap also jolts the case, and a corner and a tap on the case can be set 
 ### While the Mac is locked
 
 A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes the level its edge is set to, which is volume, brightness or the keyboard backlight.
+
+The overlay shows there too: the level meter while an edge is slid, and the label of those four actions. It is drawn in front of the lock screen, where whoever stands at the Mac sees it, so nothing else of Knurl's is. Any other label stays behind the lock screen, on the desktop.
+
+- It shows only while the Mac is locked, its display is lit and this account is the one on the screen. A slide that begins on a dark display and lights it gets its meter with the next change of level.
+- It lets every click through and never takes the keyboard.
+- It goes at once when the Mac is unlocked, when the display goes dark and when another account takes the screen. What is left of it shows on the desktop.
+- If nothing takes it away it goes by itself, five seconds after it was last shown, even if Knurl hangs. So the meter of a finger that lies still on an edge for longer than that is gone until the level changes again.
+- At the middle of the bottom edge macOS draws the account's picture and the password field. A meter or a label that belongs there sits 180 points up, above them.
+
+macOS stacks its spaces by a level of their own, and a window's own level only counts inside its space. The desktop and full-screen apps are at 0 and the lock screen is at 300, so no window level is high enough. Knurl keeps a second panel for the lock screen in a space of its own at 400, made when an overlay is first wanted there. What the window server made of each step is read back. If this macOS lacks one of the calls, or will not have such a space, the overlay stays behind the lock screen and nothing else changes.
 
 Once the display is dark the motion sensor is off and a tap on the case is not heard. With [unlocking](unlock.md) on it stays on for two minutes more at the lock screen, and in that time three taps unlock and no other tap does anything. It goes off at once when the Mac says it is going to sleep, and comes back on when the display next wakes, or when the Mac wakes with its display still lit. A copy of Knurl opened behind a dark display listens for nothing until the display has been lit.
 
