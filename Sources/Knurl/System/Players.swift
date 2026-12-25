@@ -113,19 +113,21 @@ enum Players {
 
     /// What becomes of a player's track in the middle of a slide.
     enum Track {
-        case same
+        case same(isPlaying: Bool)
         /// It is at another one or at none, has quit, or may not be controlled any more.
         case gone
         /// It did not say: it hangs, or is between two tracks.
         case unsaid
     }
 
-    /// Whether a player is still at the track that it was read in. Waits for the player: only on `queue`.
+    /// Whether a player is still at the track that it was read in, and whether it plays. The track last, so that as
+    /// little time as can be lies between that answer and an order. Waits for the player: only on `queue`.
     static func track(of player: Player, readAs reading: PlayerReading) -> Track {
         guard let pid = process(player) else { return .gone }
         do {
+            let isPlaying = try saysPlaying(send(get(player.playing), to: pid, waiting: toAnswer), as: player.playing.kind)
             let length = try number(send(get(player.length), to: pid, waiting: toAnswer))
-            return reading.isOfAnotherTrack(length, mayBeMilliseconds: player.lengthMayBeMilliseconds) ? .gone : .same
+            return reading.isOfAnotherTrack(length, mayBeMilliseconds: player.lengthMayBeMilliseconds) ? .gone : .same(isPlaying: isPlaying)
         } catch {
             return error as? Failure == .notAllowed ? .gone : .unsaid
         }

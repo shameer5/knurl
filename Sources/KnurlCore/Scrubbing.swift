@@ -54,7 +54,7 @@ struct SlideSpeed {
 /// runs on with the clock, so this does too.
 public struct Playhead: Equatable, Sendable {
     public let length: Double
-    public let isPlaying: Bool
+    public private(set) var isPlaying: Bool
     /// Where a slide can take it. It stops short of the end, because there a player goes on to the next track, and
     /// there is no sliding back from that. How short is a choice of feel: time enough to pull a finger back.
     private let range: ClosedRange<Double>
@@ -96,6 +96,13 @@ public struct Playhead: Equatable, Sendable {
     mutating func put(at place: Double, at time: Double) {
         self.place = place.clamped(to: range)
         asOf = time
+    }
+
+    /// It stands still from here on, or runs.
+    mutating func set(isPlaying: Bool, at time: Double) {
+        place = place(at: time)
+        asOf = time
+        self.isPlaying = isPlaying
     }
 
     /// 0:42, 12:05, 1:02:03, the way players write it.
@@ -180,6 +187,10 @@ public struct ScrubSlide {
         for move in early { _ = apply(move, at: time) }
         early = []
     }
+
+    /// The player has said again whether it plays. Somebody may have paused it under the finger, or set it going, and a
+    /// film that has come to its end stands there.
+    public mutating func heard(isPlaying: Bool, at time: Double) { playhead?.set(isPlaying: isPlaying, at: time) }
 
     public mutating func lifted(at time: Double) { liftedAt = time }
 

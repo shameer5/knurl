@@ -569,6 +569,29 @@ private struct Hand {
         #expect(followed.step(at: 3.1) == .over)
     }
 
+    /// Somebody pauses it with a key, or a film comes to its end and stands there.
+    @Test func aTrackThatIsPausedUnderTheFingerStandsStill() throws {
+        var slide = try slide(playing: true)
+        slide.heard(isPlaying: true, at: 2)
+        #expect(slide.playhead?.place(at: 3) == 63)
+        slide.heard(isPlaying: false, at: 3)
+        #expect(slide.playhead?.isPlaying == false)
+        #expect(slide.playhead?.place(at: 6) == 63)
+        nudge(&slide, at: 6)
+        #expect(slide.step(at: 6) == .send(68))
+        slide.heard(isPlaying: true, at: 7)
+        #expect(slide.playhead?.place(at: 9) == 70)
+
+        var film = try self.slide("com.apple.QuickTimePlayerX", from: 170, playing: true)
+        film.heard(isPlaying: false, at: 15)
+        _ = film.moved(by: -10 / bottom, to: 0.5, at: 16)
+        #expect(film.step(at: 16) == .send(175))
+
+        var unread = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
+        unread.heard(isPlaying: true, at: 1)
+        #expect(unread.playhead == nil)
+    }
+
     @Test func aTrackThatRanOutUnderTheFingerIsLeftAlone() throws {
         var slide = try slide(from: 170, playing: true)
         nudge(&slide, at: 5)

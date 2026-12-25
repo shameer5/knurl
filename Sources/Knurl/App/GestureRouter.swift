@@ -233,11 +233,13 @@ final class GestureRouter {
                 guard now() - since < ScrubSlide.patience else { return queue.async { self.lost(player, scrub) } }
                 silentSince = since
                 Thread.sleep(forTimeInterval: 0.1)
-            case .same:
+            case let .same(isPlaying):
                 silentSince = nil
-                if case let .send(place) = queue.sync(execute: { self.stepAlong(scrub, at: now()) }), !Players.move(player, to: place) {
-                    return queue.async { self.lost(player, scrub) }
+                let step = queue.sync {
+                    scrub.slide.heard(isPlaying: isPlaying, at: now())
+                    return self.stepAlong(scrub, at: now())
                 }
+                if case let .send(place) = step, !Players.move(player, to: place) { return queue.async { self.lost(player, scrub) } }
                 // A track that plays runs on under a finger that rests, and so does what is shown of it.
                 queue.async { self.show(scrub) }
             }

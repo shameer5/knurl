@@ -341,6 +341,22 @@ extension SelfTest {
             return made.told.map { String(format: "%.2f s", $0.at - lifted) }
         }
         check("a flick moves nothing any more once the finger has been gone for a second", late == [[], []], "\(late)")
+        // Somebody pauses it with a key while the finger rests, and sets it going again.
+        func seconds(after pause: Double) -> Double {
+            RunLoop.main.run(until: Date().addingTimeInterval(pause))
+            return TouchFeed.shared.slide?.seconds ?? -1
+        }
+        made.play(music, at: 60, of: 180, playing: true)
+        GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2), .slideChanged(.bottom, delta: 0.02, position: 0.22)])
+        _ = seconds(after: 0.1)
+        made.play(music, at: 60, of: 180)
+        let paused = seconds(after: 0.4), later = seconds(after: 0.4)
+        made.play(music, at: 60, of: 180, playing: true)
+        let going = seconds(after: 0.4), on = seconds(after: 0.4)
+        GestureRouter.shared.handle([.slideEnded(.bottom)])
+        _ = orders()
+        check("a pause under a resting finger stops the time that is shown, and it runs on when the player does",
+              paused > 60 && paused == later && on - going > 0.2, [paused, later, going, on].map { String(format: "%.1f", $0) }.joined(separator: ", "))
         // Another slide still has the player, and by the time this one gets its turn another app has come to the front.
         made.play(music, at: 60, of: 180, playing: true)
         fronts = []
