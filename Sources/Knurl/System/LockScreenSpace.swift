@@ -23,7 +23,9 @@ private enum SkyLight {
 /// An app like Knurl is refused any level from 750 up.
 ///
 /// Most of these calls only leave word with the window server, and what they return says nothing about what became
-/// of it. So that is read back. macOS removes the space when Knurl ends, however it ends.
+/// of it. So the space's level and the window's place in it are read back. Whether it is on the screen can only be read
+/// a moment later, which the developer build does for the overlay journal. macOS removes the space when Knurl ends,
+/// however it ends.
 final class LockScreenSpace {
     let window: NSWindow
     let id: UInt64
@@ -39,7 +41,7 @@ final class LockScreenSpace {
     ///
     /// `limit` is how many seconds the window stays in front if nobody shows it again. Five is a choice of feel: a
     /// label stays for a second and a half, and a meter is shown again with every change of level, so only one that
-    /// was forgotten reaches it.
+    /// was forgotten, or whose finger lies still, reaches it.
     init?(holding window: NSWindow, level: Int32 = 400, limit: Double = 5) {
         guard let connection = SkyLight.connection?(), let create = SkyLight.create, let setLevel = SkyLight.setLevel,
               let readLevel = SkyLight.level, SkyLight.add != nil, SkyLight.spaces != nil, SkyLight.show != nil, SkyLight.hide != nil else {

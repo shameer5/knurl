@@ -97,9 +97,9 @@ A corner tap also jolts the case, and a corner and a tap on the case can be set 
 
 A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes the level its edge is set to, which is volume, brightness or the keyboard backlight.
 
-The overlay shows there too: the level meter while an edge is slid, and the label of those four actions. It is drawn in front of the lock screen, where whoever stands at the Mac sees it, so nothing else of Knurl's is. Any other label stays behind the lock screen, on the desktop.
+The overlay shows there too: the level meter while an edge is slid, and the label of those four actions, also when it says why one could not run. It is drawn in front of the lock screen, where whoever stands at the Mac sees it, so nothing else of Knurl's is. Any other label stays behind the lock screen, on the desktop.
 
-- It shows only while the Mac is locked, its display is lit and this account is the one on the screen. A slide that begins on a dark display and lights it gets its meter with the next change of level.
+- It shows only while the Mac is locked, its display is lit and this account is the one on the screen. That is asked again with every change of level, so a slide that lights a dark display gets its meter with the next one.
 - It lets every click through and never takes the keyboard.
 - It goes at once when the Mac is unlocked, when the display goes dark and when another account takes the screen. What is left of it shows on the desktop.
 - If nothing takes it away it goes by itself, five seconds after it was last shown, even if Knurl hangs. So the meter of a finger that lies still on an edge for longer than that is gone until the level changes again.

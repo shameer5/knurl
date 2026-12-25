@@ -48,9 +48,9 @@ extension SelfTest {
         }
         func comesIn(_ window: NSWindow?) -> Bool { comes { place(window) != nil } }
         func goes(_ window: NSWindow?) -> Bool { comes { place(window) == nil } }
-        var locked = true
+        var (locked, dark) = (true, false)
         let notices = NotificationCenter()
-        let hud = HUD(isLocked: { locked }, workspace: notices)
+        let hud = HUD(isLocked: { locked }, isDark: { dark }, notices: notices)
         /// The overlay is placed as ever, and taken for over before anything of it is drawn.
         func unseen(_ ask: () -> Void) { ask(); hud.model.visible = false }
         let meter = { hud.beginMeter(target: .volume, edge: .right, level: 0.5, muted: false) }
@@ -68,13 +68,13 @@ extension SelfTest {
         check(name, bothIn && place(panel)! < place(standIn)! && space.spaces(of: panel) == [space.id] && space.level == 400
                   && lockScreen.level == 300, space.report)
         func frame() -> CGRect? { windowsOnScreen().first { $0.number == panel.windowNumber }?.frame }
-        let covers = comes { frame()?.size == panel.screen?.frame.size }
+        let covers = comes { frame()?.size == panel.screen?.frame.size } && panel.frame == panel.screen?.frame
         check("it covers the screen, takes neither the mouse nor the keyboard, and has made no panel on the desktop",
               covers && panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.canBecomeMain && hud.window == nil,
               "at \(frame() ?? .null)")
         let beside = hud.model.insets.bottom
         unseen { hud.toast(corner: nil, symbol: "speaker.slash.fill", label: "Muted", atLockScreen: true) }
-        check("a label at the middle of the bottom edge stays above the password field there",
+        check("a label at the middle of the bottom edge sits 180 points up there",
               hud.model.insets.bottom == max(180, beside), "\(hud.model.insets.bottom) points up, \(beside) for one at the side")
 
         unseen { hud.toast(corner: .topRight, symbol: "bell.fill", label: "Overlay check") }
@@ -107,10 +107,35 @@ extension SelfTest {
         check("the panel in front of the lock screen draws the meter, and nothing that was not placed there",
               meterDrawn && labelLeftOut, "the meter drawn \(meterDrawn), a label from elsewhere left out \(labelLeftOut)")
 
+        // From here on `locked` stays true. It is the notice alone that takes the overlay away.
+        func goes(on notice: Notification.Name, nowDark: Bool = false) -> Bool {
+            unseen(meter)
+            let there = comesIn(panel)
+            dark = nowDark
+            notices.post(name: notice, object: nil)
+            return there && goes(panel)
+        }
+        let changeOfLevel = { hud.updateMeter(level: 0.6, overshoot: 0, muted: false) }
+        func staysAway() -> Bool {
+            changeOfLevel()
+            handleEvents(0.2)
+            return place(panel) == nil
+        }
+        check("it goes when macOS says that the Mac was unlocked, and stays away",
+              goes(on: Notification.Name("com.apple.screenIsUnlocked")) && staysAway(), "")
+        check("it goes when macOS says that another account has the screen, and stays away",
+              goes(on: NSWorkspace.sessionDidResignActiveNotification) && staysAway(), "")
+        let gone = goes(on: NSWorkspace.screensDidSleepNotification, nowDark: true) && staysAway()
+        dark = false
+        changeOfLevel()
+        check("it goes when macOS says that the display went dark, and comes back if the same finger lights it", gone && comesIn(panel), "")
+
+        dark = true
         unseen(meter)
-        let again = comesIn(panel)
-        notices.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
-        check("and it goes when macOS says that the display does", again && goes(panel), "")
+        let heldBack = goes(panel)
+        dark = false
+        changeOfLevel()
+        check("a slide that begins on a dark display gets its meter there once the display is lit", heldBack && comesIn(panel), "")
         hud.window?.orderOut(nil)
         space.takeDown()
 

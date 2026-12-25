@@ -35,6 +35,7 @@ final class HUD {
     private var pendingHide: DispatchWorkItem?
 
     private let isLocked: () -> Bool
+    private let isDark: () -> Bool
     private let makeSpace: (NSWindow) -> LockScreenSpace?
     /// In front of the lock screen the overlay has a second panel, in a space of its own, and the one on the desktop
     /// is left as it is. Made when one is first needed there, kept from then on, and nil if macOS would not have it.
@@ -48,15 +49,16 @@ final class HUD {
     var lockScreenSpace: LockScreenSpace? { lockScreen }
     #endif
 
-    /// The self-test says that the Mac is locked when it is not, that macOS refuses the space when it does not, and
-    /// that the display went dark, on a center of its own where nothing else hears it.
-    init(isLocked: @escaping () -> Bool = { Session.isLocked },
-         makeSpace: @escaping (NSWindow) -> LockScreenSpace? = { LockScreenSpace(holding: $0) },
-         workspace: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+    /// The self-test says that the Mac is locked and its display dark when they are not, that macOS refuses the space
+    /// when it does not, and what macOS gives notice of, on a center of its own where nothing else hears it.
+    init(isLocked: @escaping () -> Bool = { Session.isLocked }, isDark: @escaping () -> Bool = { Session.displayIsAsleep },
+         makeSpace: @escaping (NSWindow) -> LockScreenSpace? = { LockScreenSpace(holding: $0) }, notices: NotificationCenter? = nil) {
         self.isLocked = isLocked
+        self.isDark = isDark
         self.makeSpace = makeSpace
+        let workspace = notices ?? NSWorkspace.shared.notificationCenter
         for (center, name, why) in [
-            (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsUnlocked"), "the Mac was unlocked"),
+            (notices ?? DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsUnlocked"), "the Mac was unlocked"),
             (workspace, NSWorkspace.screensDidSleepNotification, "the display went dark"),
             (workspace, NSWorkspace.sessionDidResignActiveNotification, "another account has the screen"),
         ] {
@@ -129,7 +131,7 @@ final class HUD {
     private func place(_ content: HUDModel.Content, mayShowAtLockScreen fit: Bool) {
         model.contentAtLockScreen = fit && isLocked() ? content : nil
         if LockScreen.mayCarryOverlay(fit: fit, locked: model.contentAtLockScreen != nil, accountOnScreen: Session.isOnScreen,
-                                      displayLit: !Session.displayIsAsleep) {
+                                      displayLit: !isDark()) {
             if raise(content) { return }
             model.contentAtLockScreen = nil
         }
@@ -153,7 +155,7 @@ final class HUD {
         default: break
         }
         guard lockScreen.show() else { return false }
-        if raised == nil { Log.add(.app, "lock screen overlay: brought in front of the lock screen") }
+        if raised == nil { Log.add(.app, "lock screen overlay: put in its own space, and macOS told to show that") }
         raised = lockScreen
         return true
     }
@@ -164,11 +166,12 @@ final class HUD {
     private static let loginHeight: CGFloat = 180
 
     /// What was in front of the lock screen goes with it at once, and with the light behind it. If the overlay is
-    /// not over yet, the rest of it is on the desktop.
+    /// not over yet, the rest of it is on the desktop. Only a display that went dark may have it back: the finger that
+    /// is still down can light it.
     private func leaveLockScreen(because why: String) {
         guard model.contentAtLockScreen != nil else { return }
         Log.add(.app, "lock screen overlay: taken away, \(why)")
-        model.contentAtLockScreen = nil
+        if !isDark() { model.contentAtLockScreen = nil }
         raised?.takeDown()
         raised = nil
         placeOnPointerScreen()
@@ -258,7 +261,7 @@ final class HUD {
     private func noteAtLockScreen(_ moment: String) {
         #if DEBUG
         guard isLocked() else { return }
-        Log.add(.app, "lock screen overlay: \(moment), the Mac is locked, display \(Session.displayIsAsleep ? "dark" : "lit"), "
+        Log.add(.app, "lock screen overlay: \(moment), the Mac is locked, display \(isDark() ? "dark" : "lit"), "
             + "this account \(Session.isOnScreen ? "has" : "does not have") the screen, "
             + (raised.map { "in front of the lock screen: \($0.report)" }
                 ?? (model.contentAtLockScreen != nil ? "not in front of the lock screen yet" : "left behind the lock screen")))

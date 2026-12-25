@@ -404,9 +404,11 @@ public enum LockScreen {
 
     /// Whether an overlay may be drawn above the lock screen, where whoever stands in front of the Mac sees it.
     /// Only one that is `fit` for that: a level, or the label of an action that runs there. And only above a lock
-    /// screen that is there to be seen, on a lit display, for the account whose session it is.
-    public static func mayCarryOverlay(fit: Bool, locked: Bool, accountOnScreen: Bool, displayLit: Bool) -> Bool {
-        fit && locked && accountOnScreen && displayLit
+    /// screen that is there to be seen, on a lit display, for the account whose session it is. Asked in this order,
+    /// and nothing more once one of them says no.
+    public static func mayCarryOverlay(fit: Bool, locked: @autoclosure () -> Bool, accountOnScreen: @autoclosure () -> Bool,
+                                       displayLit: @autoclosure () -> Bool) -> Bool {
+        fit && locked() && accountOnScreen() && displayLit()
     }
 }
 

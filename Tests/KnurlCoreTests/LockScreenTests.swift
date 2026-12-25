@@ -44,4 +44,15 @@ import Testing
         let (fit, locked, accountOnScreen, displayLit) = (state & 1 != 0, state & 2 != 0, state & 4 != 0, state & 8 != 0)
         #expect(LockScreen.mayCarryOverlay(fit: fit, locked: locked, accountOnScreen: accountOnScreen, displayLit: displayLit) == false)
     }
+
+    // Every overlay on the desktop asks this too, and each answer is a question to macOS.
+    @Test func nothingMoreIsAskedAfterANo() {
+        var asked = 0
+        func answer(_ yes: Bool) -> Bool {
+            asked += 1
+            return yes
+        }
+        #expect(LockScreen.mayCarryOverlay(fit: true, locked: answer(false), accountOnScreen: answer(true), displayLit: answer(true)) == false)
+        #expect(asked == 1)
+    }
 }
