@@ -10,7 +10,7 @@ Knurl is a Swift package with no dependencies. The Xcode Command Line Tools (`xc
 ./Scripts/test.sh              # the recognizers' unit tests
 ./Scripts/build-app.sh         # release build:  dist/Knurl.app
 ./Scripts/build-app.sh --dev   # debug build with the developer tools:  dist/Knurl Dev.app
-./Scripts/make-dmg.sh          # disk image:  dist/Knurl-<version>.dmg. Builds the app itself, and stops if one is in dist
+SIGN_ID=- ./Scripts/make-dmg.sh   # disk image, ad-hoc signed:  dist/Knurl-<version>.dmg. Builds the app itself, and stops if one is in dist
 ```
 
 The scripts can be run from any directory. Start the app with `open dist/Knurl.app`. It has no Dock icon: look for the trackpad glyph in the menu bar.
@@ -61,7 +61,7 @@ A copy of Knurl that is opened asks every other copy to quit, because two would 
 
 ## Keeping permissions across rebuilds
 
-macOS ties the Accessibility permission to the app's code signature. By default the app is ad-hoc signed, and an ad-hoc signature changes with every build. After a rebuild System Settings can still show Knurl switched on while the new build has no access, and then there is nothing left to switch on. **Grant access** in Knurl's settings clears that old entry and asks again, so nothing has to be removed by hand.
+macOS ties the Accessibility permission to the app's code signature. A build of your own is ad-hoc signed unless your keychain holds a certificate for it, and an ad-hoc signature changes with every build. After a rebuild System Settings can still show Knurl switched on while the new build has no access, and then there is nothing left to switch on. **Grant access** in Knurl's settings clears that old entry and asks again, so nothing has to be removed by hand.
 
 A certificate of your own ends that for Accessibility, because every build then counts as the same app:
 
@@ -73,6 +73,8 @@ A certificate of your own ends that for Accessibility, because every build then 
 The password behind unlocking with a tap does not survive a rebuild even so. On 24 December 2026, on a MacBook Air (13-inch, M4) with macOS 26.5, a rebuild signed with the same certificate was refused the item an earlier build had saved, without a question. A build that opens with unlocking on removes a password it is refused, and switches unlocking off: after a rebuild, switch it on again and type the password in. Going back to the earlier build does not bring the password back.
 
 Keychain Access marks such a certificate as not trusted. Leave it so: signing does not need it trusted.
+
+Releases from 0.2.0 on are signed with a certificate of that same name, which only the maintainer holds. One that you make gives your builds one identity on your Mac. It does not make them the released app: macOS goes by the certificate and not by its name, so as far as permissions go a build of yours and a release are two apps, even under one bundle identifier.
 
 `SIGN_ID` names any other identity. With it the script also asks for a secure timestamp, which needs a network connection.
 
@@ -96,9 +98,11 @@ The script needs Pillow (`pip install pillow`). It renders the views off screen 
 1. Set the new version in `VERSION` and add its section to [CHANGELOG.md](../CHANGELOG.md).
 2. Change the file name in the README's Install section to match.
 3. Run `./Scripts/test.sh`, and `--selftest --quiet` from a dev build.
-4. From a clean clone, run `./Scripts/make-dmg.sh`. It builds the release app and signs it ad-hoc, whatever your keychain holds: set `SIGN_ID` to sign a release with an identity. It packs only the app it has just built: if one is already in `dist`, it stops and packs nothing. It then mounts the finished image where Finder does not show it and reads it back: what is on it, that the app and the picture are file for file the ones it made, that the window's look is the one it wrote, and that the system finds the picture from that look. However the run ends, by a check, a step that fails or an interrupt, an image that was not read back to the end is removed. While another volume named Knurl is mounted, an earlier image for one, the system is led to the picture on that one; the script says so and packs. The script ends by naming the app's identifier, how it is signed, and the tag to use.
+4. From a clean clone, run `./Scripts/make-dmg.sh`. It builds the release app and signs it with the release certificate, which it knows by the hash of its public part and not by its name. If the keychain does not hold that certificate it stops before it builds. If the app comes out signed with anything else it removes the app and stops. Either way no image is left under the release's file name: one from an earlier run is removed first, and the script says so. `SIGN_ID=- ./Scripts/make-dmg.sh` packs an ad-hoc image, for a fork or for trying the script, and its last lines say that it is no release. It packs only the app it has just built: if one is already in `dist`, it stops and packs nothing. It then mounts the finished image where Finder does not show it and reads it back: what is on it, that the app and the picture are file for file the ones it made, that the window's look is the one it wrote, and that the system finds the picture from that look. However the run ends, by a check, a step that fails or an interrupt, an image that was not read back to the end is removed. While another volume named Knurl is mounted, an earlier image for one, the system is led to the picture on that one; the script says so and packs. The script ends by naming the app's identifier, how it is signed, and the tag to use. Only an image whose run ended with `the release certificate` in that line is a release: an ad-hoc one has the same file name.
 5. Tag the commit `v<version>` and attach `dist/Knurl-<version>.dmg` to a GitHub release with that section of the changelog as its notes. Links in the changelog are written out in full for that: in a release's notes GitHub resolves none that are relative.
 
 Every installed copy reads that tag to learn whether it is behind, so the tag has to be the version: `v0.2.0` or `0.2.0`. Publish a beta as a pre-release. GitHub then leaves it out of the latest release, and Knurl would not offer a version with a hyphen in its name anyway.
 
 The disk image is for the architecture of the Mac that built it, or for both with `./Scripts/make-dmg.sh --universal`, and it is not notarized.
+
+The release certificate's key is in the maintainer's keychain and in no repository. Whoever holds that key can sign an app that macOS takes for Knurl, with the permissions Knurl was given. Keep one copy of it somewhere else, under a password of its own: in Keychain Access, My Certificates, select the certificate and choose Export. If the key is lost, or somebody else may have it, a new certificate has to be made and its hash written into `Scripts/make-dmg.sh` and `SECURITY.md`, and to macOS the next release is a new app once more.

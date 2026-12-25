@@ -410,7 +410,7 @@ enum Glossary {
                  meaning: "The app and its developer build are two apps to macOS. Opened together, each would act on every gesture, so a mute would be done and undone at once. A copy that is opened asks any other that is running to quit.",
                  whereToLook: "Debug console, Log, category app."),
             Term(name: "Stale Accessibility entry", alsoSaid: ["it still says Grant access"],
-                 meaning: "macOS gives Accessibility access to one exact copy of an app. After the app is rebuilt or updated the list in System Settings can still show it switched on while the new copy has none. Grant access clears that entry and asks again.",
+                 meaning: "macOS gives Accessibility access to a signature, and an ad-hoc signature is one exact copy's. After an update from such a copy, or to one signed with another certificate, the list in System Settings can still show it switched on while the new copy has none. Grant access clears that entry and asks again.",
                  whereToLook: "Settings, General, Accessibility access."),
         ])
 
@@ -495,6 +495,9 @@ enum Glossary {
             Term(name: "Ad-hoc signature", alsoSaid: ["unsigned build", "signing identity"],
                  meaning: "A code signature with no certificate behind it, so it names one exact build. Every rebuild is a different app to macOS, and loses what was granted to the last. A certificate, even one you made yourself, gives all builds one identity.",
                  askFor: "\"Sign with my own certificate\": make one named Knurl Signing and the build script picks it up."),
+            Term(name: "Release certificate", alsoSaid: ["Knurl Signing", "certificate leaf", "signed release"],
+                 meaning: "The one certificate every release from 0.2.0 on is signed with, so that macOS can take an update for the same app as the version before it. Nobody has updated from one signed release to the next yet. It is self-signed: not Apple's, and no notarization comes with it. make-dmg.sh knows it by the hash of its public part and packs no release signed with anything else. A certificate of the same name that you make for your own builds is another certificate. SECURITY.md has the test that tells a copy signed with it from any other: codesign --verify with -R and the hash. What codesign -d -r- prints is no test, because whoever signs a copy writes that text.",
+                 askFor: "\"Pack an image that is no release\": SIGN_ID=- ./Scripts/make-dmg.sh signs it ad-hoc."),
         ])
 
     // MARK: The field's words
@@ -587,7 +590,7 @@ enum Glossary {
         - A corner and a tap on the case set to the same action, mute for one. Tap the corner: the sound must change once, not twice.
         - Unlock with a triple tap, last, and only if you want it. Switch it on, type your password, lock with Control-Command-Q, wait a second, tap three times. If the Mac stays locked, unlock it by hand: Knurl will not type again until you have, and Settings says the try failed. Then lock again, let the display go dark, which takes about five seconds, and tap three times: the display should light up and the Mac open two to three seconds later. No automated check can run this one.
         - The overlay at the lock screen. Lock with Control-Command-Q. While the lock screen is lit, slide the edge for the volume: the level meter should show in front of the lock screen and go about a second after the finger lifts. Then a corner or a double tap on the case that is set to Mute: its label should show. See whether the meter of the top edge covers the clock, and whether one at the bottom edge stays clear of the password field. Let the display go dark and slide again: the meter should come as the display lights up. Then unlock and read the lines that begin "lock screen overlay:" in ~/Library/Logs/Knurl/overlay-journal.txt (dev build).
-        - Grant access. After a rebuild, General says access is missing while System Settings shows Knurl switched on. One click on Grant access should clear the old entry, open the list and ask again.
+        - Grant access. After a rebuild that is signed ad-hoc, General says access is missing while System Settings shows Knurl switched on. One click on Grant access should clear the old entry, open the list and ask again.
         - The saved password, if unlocking was on before a rebuild. Settings, Gestures, Palm rests: the switch should be off, and the line under it should say that Knurl removed a saved password it could no longer read. Switch it on and type your password: that line should go, and three taps should unlock again.
         - Open App. Give a corner an app; double-tap opens it, and again hides it.
         - Normal use for an hour with the Log open: any false trigger at all.

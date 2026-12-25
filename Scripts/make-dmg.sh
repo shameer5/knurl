@@ -8,7 +8,7 @@
 # Only an app that this run built is packed. If dist/Knurl.app is already there the script stops: an app it
 # did not build could be an older version, a dev build under the release's name, or one signed as no release
 # is, and no set of checks on it would be complete. The image is not notarized (that needs a paid Apple
-# Developer ID), so Gatekeeper blocks the first open of a downloaded copy; the README says what to do.
+# Developer ID), so expect Gatekeeper to block the first open of a downloaded copy; the README says what to do.
 #
 # The window's look is written by Scripts/dmg-window.swift, with no help from Finder, so no window opens
 # while this runs. The picture is Resources/dmg-background.png, drawn by Scripts/make-dmg-background.swift.
@@ -17,8 +17,12 @@
 # run ends, by a check that fails, a step that fails or an interrupt, no image stays that was not read back
 # to the end.
 #
-#   SIGN_ID     code-signing identity for the app inside. Default "-" (ad-hoc), whatever the keychain holds:
-#               the certificate build-app.sh picks up for your own builds names its maker in every copy.
+#   SIGN_ID     code-signing identity for the app inside. Without it the app is signed as a release is, with
+#               the certificate that RELEASE_LEAF names below, and the script stops if the keychain does not
+#               hold that one or the app comes out signed with anything else. With it the app is signed with
+#               what it names, and only "-" gets an ad-hoc signature: SIGN_ID=- ./Scripts/make-dmg.sh is for
+#               a fork, or for trying this script. An image is a release only if its app carries the release
+#               certificate, and the script's last lines say whether it does.
 set -euo pipefail
 # Whoever drags the app out of the image gets its files as they are in it, so every account has to be able
 # to read them, whatever the shell that packs is set to.
@@ -76,7 +80,7 @@ stop() {
 }
 
 if [[ -e "$APP" || -L "$APP" ]]; then
-    stop "$APP is already there, and only an app that this run built is packed. Remove it and run this again."
+    stop "$APP is already there, and only an app that this run built is packed. Remove it and run this again. An image in dist is an earlier run's."
 fi
 # The update check reads the version out of the tag, so a release has to carry one that it can read. The
 # reader is ReleaseVersion in Sources/KnurlCore/UpdateCheck.swift, and this takes nothing that it does not:
@@ -90,14 +94,50 @@ fi
 # BUNDLE_ID in the shell is for builds of your own. A release carries the one identifier, or macOS takes it
 # for another app: its permissions, its settings and its saved password are all kept under that name.
 RELEASE_ID=com.shameer.knurl
-# An image from an earlier run would read as this run's if this one stops.
+# An image from an earlier run would read as this run's if this one stops, whatever stops it from here on.
 DMG="$ROOT/dist/Knurl-$VERSION.dmg"
+[[ ! -e "$DMG" ]] || echo "make-dmg: removing the image of an earlier run, $DMG" >&2
 rm -f "$DMG"
 sweep
 
-BUNDLE_ID="$RELEASE_ID" SIGN_ID="${SIGN_ID:--}" "$ROOT/Scripts/build-app.sh" ${1:+"$1"}
+# Every release carries one signature, so that macOS can take a new version for the same app as the one
+# before it and leave its Accessibility permission as it is. docs/limitations.md says how much of that has
+# been seen. The certificate is told by the SHA-1 of its public part: a copy meets RELEASE_IS below, or it
+# was not signed with it. Its name does not tell it, because docs/development.md has everybody who builds
+# make a certificate of that name. Nor does what `codesign -d -r-` prints, because whoever signs a copy
+# writes that text. A fork that publishes releases of its own puts the name and the hash of its own
+# certificate here, and the hash in SECURITY.md.
+RELEASE_SIGNER="Knurl Signing"
+RELEASE_LEAF=66dada001445af338bedf58571773058bf763791
+RELEASE_IS="certificate leaf = H\"$RELEASE_LEAF\""
+AS_RELEASE=""
+if [[ -z "${SIGN_ID:-}" ]]; then
+    AS_RELEASE=1
+    SIGN_ID="$RELEASE_SIGNER"
+    # Read whole first: under pipefail a grep that stops at its first match fails the command that feeds it.
+    IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
+    if ! grep -q -i -- "$RELEASE_LEAF \"$RELEASE_SIGNER\"" <<<"$IDENTITIES"; then
+        stop "the certificate that releases are signed with (\"$RELEASE_SIGNER\", $RELEASE_LEAF) was not found in this keychain. For an image that is no release, signed ad-hoc: SIGN_ID=- ./Scripts/make-dmg.sh"
+    fi
+fi
+
+BUNDLE_ID="$RELEASE_ID" SIGN_ID="$SIGN_ID" "$ROOT/Scripts/build-app.sh" ${1:+"$1"}
+# From here on the app in dist is this run's own. One that is refused is removed: it would stop the next
+# run, and it carries the release's name.
+reject() { rm -rf "$APP"; stop "the app was removed: it $1"; }
 SIGNER="$(codesign --display --verbose=4 "$APP" 2>&1 | sed -n 's/^Authority=//p' | sed -n 1p)" \
-    || stop "the app that was just built has no signature that can be read."
+    || reject "has no signature that can be read."
+# What counts is the certificate the app came out with. build-app.sh signs ad-hoc when the keychain's
+# question about the key goes unanswered, and by its manual codesign signs nothing when two certificates in
+# the keychain have the name it was given.
+RELEASE_SIGNED=""
+if codesign --verify -R="$RELEASE_IS" "$APP" 2>/dev/null; then RELEASE_SIGNED=1; fi
+if [[ -n "$AS_RELEASE" && -z "$RELEASE_SIGNED" ]]; then
+    [[ -z "$SIGNER" ]] || reject "was signed with another certificate, \"$SIGNER\", and not with the release certificate ($RELEASE_LEAF)."
+    reject "came out signed ad-hoc, and not with the release certificate ($RELEASE_LEAF). If the keychain asked whether codesign may use the key, answer Always Allow. If the keychain holds two certificates named \"$RELEASE_SIGNER\", codesign uses neither."
+fi
+# Only "-" asks for an ad-hoc signature.
+[[ "$SIGN_ID" == "-" || -n "$SIGNER" ]] || reject "came out signed ad-hoc, and not with \"$SIGN_ID\"."
 
 mkdir "$STAGING" "$MOUNT"
 cp -R "$APP" "$STAGING/"
@@ -132,6 +172,14 @@ HOLDS="$(cd "$MOUNT" && LC_ALL=C ls -A | tr '\n' ' ')"
 diff -rq "$APP" "$PACKED" >/dev/null || refuse "holds an app that is not, file for file, the one this run built."
 cmp -s "$STAGING/.background.tiff" "$MOUNT/.background.tiff" || refuse "holds a picture that is not the one this run made."
 codesign --verify --deep --strict "$PACKED" || refuse "holds an app whose signature does not hold."
+# The app was asked who signed it before it was packed. What goes out is the copy in the image, so that one
+# is asked again: it has to name the same signer, and for a release it has to meet RELEASE_IS itself. If it
+# does not, the app in dist is not the one that was tested, and it goes with the image.
+PACKED_SIGNER="$(codesign --display --verbose=4 "$PACKED" 2>&1 | sed -n 's/^Authority=//p' | sed -n 1p)" || PACKED_SIGNER="?"
+if [[ "$PACKED_SIGNER" != "$SIGNER" ]] || { [[ -n "$RELEASE_SIGNED" ]] && ! codesign --verify -R="$RELEASE_IS" "$PACKED" 2>/dev/null; }; then
+    rm -rf "$APP"
+    stop "the image holds an app that is not signed as the one this run built. The image and the app in dist were removed."
+fi
 [[ "$(codesign --display --verbose=4 "$PACKED" 2>&1 | sed -n 's/^Identifier=//p')" == "$RELEASE_ID" ]] || refuse "holds an app that is not named $RELEASE_ID."
 [[ "$(plutil -extract CFBundleShortVersionString raw "$PACKED/Contents/Info.plist")" == "$VERSION" ]] || refuse "holds an app that is not version $VERSION."
 SHUT="$(find "$PACKED" ! -type l \( ! -perm -044 -o \( -type d ! -perm -055 \) \) -print | sed -n 1p)"
@@ -145,6 +193,10 @@ echo "Disk image:  $DMG"
 echo "Size:        $(du -h "$DMG" | cut -f1 | tr -d ' ')"
 echo "Contains:    Knurl.app $VERSION ($(lipo -archs "$APP/Contents/MacOS/Knurl")), not notarized"
 echo "Bundle id:   $RELEASE_ID"
-echo "Signed:      ${SIGNER:-ad-hoc}"
+if [[ -n "$RELEASE_SIGNED" ]]; then
+    echo "Signed:      $SIGNER, the release certificate ($RELEASE_LEAF)"
+else
+    echo "Signed:      ${SIGNER:-ad-hoc}. No release: those carry the certificate \"$RELEASE_SIGNER\" ($RELEASE_LEAF)"
+fi
 # The update check reads the version out of the tag, so the release has to carry exactly this one.
 echo "Tag:         v$VERSION"

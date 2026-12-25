@@ -79,9 +79,10 @@ final class Permissions: ObservableObject {
 
     /// Asks macOS for Accessibility access, and opens the list in System Settings where it is given.
     ///
-    /// macOS gives that access to one exact copy of an app. After an update the list can still show Knurl
-    /// switched on while the new copy has none, and then there is nothing left to switch on. So whatever the
-    /// list holds for Knurl is cleared first, and macOS asks afresh for the copy that is running.
+    /// macOS gives that access to a signature, and an ad-hoc signature is one exact copy's. After an update
+    /// from such a copy, or to one signed with another certificate, the list can still show Knurl switched on
+    /// while the new copy has none, and then there is nothing left to switch on. So whatever the list holds for
+    /// Knurl is cleared first, and macOS asks afresh for the copy that is running.
     func requestAccessibility() {
         guard !AXIsProcessTrusted() else { return refresh() }
         if let id = Bundle.main.bundleIdentifier {
