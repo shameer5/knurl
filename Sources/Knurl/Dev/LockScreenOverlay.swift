@@ -79,6 +79,11 @@ extension SelfTest {
         check("a label at the middle of the bottom edge sits 180 points up there",
               hud.model.insets.bottom == max(180, beside), "\(hud.model.insets.bottom) points up, \(beside) for one at the side")
 
+        unseen { hud.note("Nothing to scrub", symbol: EdgeTarget.playback.symbol, edge: .bottom, atLockScreen: true) }
+        check("what a slide with nothing to scrub says shows there too, and sits 180 points up at the bottom edge",
+              comesIn(panel) && hud.model.contentAtLockScreen == hud.model.content && hud.model.insets.bottom == max(180, beside),
+              "\(hud.model.insets.bottom) points up")
+
         unseen { hud.toast(corner: .topRight, symbol: "bell.fill", label: "Overlay check") }
         check("a label that is not for the lock screen is left behind it",
               goes(panel) && comesIn(hud.window), "")

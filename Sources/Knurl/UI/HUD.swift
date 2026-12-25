@@ -114,8 +114,8 @@ final class HUD {
     }
 
     /// Why a slide moves nothing, where its meter would have been.
-    func note(_ label: String, symbol: String, edge: PadEdge) {
-        placeOnPointerScreen()
+    func note(_ label: String, symbol: String, edge: PadEdge, atLockScreen: Bool = false) {
+        place(.note(edge: edge, symbol: symbol, label: label), mayShowAtLockScreen: atLockScreen)
         present(.note(edge: edge, symbol: symbol, label: label))
         hide(after: 1.2)
     }
@@ -190,7 +190,7 @@ final class HUD {
         cover(screen, with: lockScreen.window)
         switch content {
         // The middle of the bottom edge is where macOS draws the account's picture and the password field.
-        case .meter(_, .bottom), .toast(nil, _, _): model.insets.bottom = max(model.insets.bottom, Self.loginHeight)
+        case .meter(_, .bottom), .note(.bottom, _, _), .toast(nil, _, _): model.insets.bottom = max(model.insets.bottom, Self.loginHeight)
         default: break
         }
         guard lockScreen.show() else { return false }

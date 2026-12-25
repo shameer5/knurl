@@ -290,7 +290,7 @@ final class GestureRouter {
         }
         // By now the overlay may belong to the next slide, or nobody may know any more what this is about.
         guard settings.showHUD, self.scrub == nil, active == nil, !scrub.slide.isTooLate(at: ProcessInfo.processInfo.systemUptime) else { return }
-        DispatchQueue.main.async { HUD.shared.note(note, symbol: EdgeTarget.playback.symbol, edge: edge) }
+        DispatchQueue.main.async { HUD.shared.note(note, symbol: EdgeTarget.playback.symbol, edge: edge, atLockScreen: isLocked) }
     }
 
     /// The player quit under the finger, is at another track by now, or was taken away from Knurl in System Settings.
