@@ -14,6 +14,8 @@ private final class MadeUpThing: NSAccessibilityElement {
     var editableAncestor: MadeUpThing?
     /// What the caret of its page stands in, if there is one.
     var caret: MadeUpThing?
+    /// How long it takes to say of one thing whether that may be set.
+    var delay = 0.0
 
     init(_ role: String, _ subrole: String? = nil, _ children: [MadeUpThing] = []) {
         super.init()
@@ -31,8 +33,11 @@ private final class MadeUpThing: NSAccessibilityElement {
 
     override func isAccessibilityFocused() -> Bool { isFocused }
     override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
-        [#selector(setAccessibilityValue(_:)), #selector(setAccessibilitySelectedTextRange(_:))].contains(selector)
-            ? selector == settable : super.isAccessibilitySelectorAllowed(selector)
+        guard [#selector(setAccessibilityValue(_:)), #selector(setAccessibilitySelectedTextRange(_:))].contains(selector) else {
+            return super.isAccessibilitySelectorAllowed(selector)
+        }
+        Thread.sleep(forTimeInterval: delay)
+        return selector == settable
     }
     // The old way in, which is the only one for a word that is the browsers' own and not macOS's.
     @available(macOS, deprecated: 10.10)
@@ -277,9 +282,11 @@ extension SelfTest {
         expect("text", "a button in what is being written", verdict(child(1), on: thing("AXWebArea", nil, written, button)))
         // Chrome and Firefox say that the suggestion marked in a list has the keyboard. The caret is in the field above.
         func withCaret(in place: MadeUpThing, _ thing: MadeUpThing) -> MadeUpThing { thing.caret = place; return thing }
-        let words = thing("AXStaticText"), comment = thing("AXStaticText")
+        let words = thing("AXStaticText"), comment = thing("AXStaticText"), nameless = thing("AXGroup")
         comment.editableAncestor = written
-        for (what, place, wanted) in [("a field", thing("AXTextArea"), "text"), ("a comment", comment, "text"), ("words on the page", words, "a key")] {
+        nameless.setAccessibilityRole(nil)
+        for (what, place, wanted) in [("a field", thing("AXTextArea"), "text"), ("a comment", comment, "text"), ("words on the page", words, "a key"),
+                                      ("something that does not say what it is", nameless, "unknown")] {
             expect(wanted, "a group with the caret in \(what)", verdict(child(1), on: thing("AXWebArea", nil, place, withCaret(in: place, video()))))
         }
         expect("elsewhere", "a slider whose value may be set", verdict(child(0), on: thing("AXWebArea", nil, editable(thing("AXSlider")))))
@@ -300,6 +307,12 @@ extension SelfTest {
         }, on: thing("AXWebArea", nil, deep)))
         if canAsk {
             check("what has the keyboard is read from a page as macOS tells it, and only a player and the page itself get a key", odd.isEmpty, odd.joined(separator: "; "))
+            // Four questions of 0.24 s: two about what has the keyboard, two about what the caret stands in.
+            let slow = video(), below = thing("AXStaticText"), asked = ProcessInfo.processInfo.systemUptime
+            (slow.delay, below.delay) = (0.24, 0.24)
+            let said = verdict(child(1), on: thing("AXWebArea", nil, below, withCaret(in: below, slow)))
+            let took = ProcessInfo.processInfo.systemUptime - asked
+            check("an app has half a second for all the questions about its keyboard together", said == "unknown" && took < 0.85, "\(said) after \(took) s")
         } else {
             print("SKIP  what has the keyboard on a page: " + (Session.isLocked ? "with the Mac locked no app says it" : "no Accessibility access"))
         }

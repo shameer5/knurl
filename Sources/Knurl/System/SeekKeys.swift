@@ -93,13 +93,17 @@ extension Focus {
     /// and no address is asked for.
     static func read(in process: pid_t) -> Focus? {
         let deadline = ProcessInfo.processInfo.systemUptime + toAnswer
+        /// Gives the next question about a thing what is left of the time. False if nothing is.
+        func isTime(for thing: AXUIElement) -> Bool {
+            let left = deadline - ProcessInfo.processInfo.systemUptime
+            guard left > 0 else { return false }
+            AXUIElementSetMessagingTimeout(thing, Float(left))
+            return true
+        }
         /// One answer for each name, nil where the thing has no such thing. No answers at all if it did not say.
         func ask(_ thing: AXUIElement, _ names: String...) -> [CFTypeRef?]? {
-            let left = deadline - ProcessInfo.processInfo.systemUptime
-            guard left > 0 else { return nil }
-            AXUIElementSetMessagingTimeout(thing, Float(left))
             var answers: CFArray?
-            guard AXUIElementCopyMultipleAttributeValues(thing, names as CFArray, [], &answers) == .success,
+            guard isTime(for: thing), AXUIElementCopyMultipleAttributeValues(thing, names as CFArray, [], &answers) == .success,
                   let answers = answers as? [CFTypeRef], answers.count == names.count else { return nil }
             return answers
         }
@@ -117,7 +121,7 @@ extension Focus {
             // role is enough for some versions. The others wait until the page itself is, and what is in the middle of
             // the window leads to it. The answer comes a moment later, so the next look finds it.
             if let window = element(ask(app, kAXFocusedWindowAttribute)?[0]), let place = ask(window, kAXPositionAttribute, kAXSizeAttribute),
-               let corner = point(place[0]), let size = size(place[1]) {
+               let corner = point(place[0]), let size = size(place[1]), isTime(for: app) {
                 var middle: AXUIElement?
                 AXUIElementCopyElementAtPosition(app, Float(corner.x + size.width / 2), Float(corner.y + size.height / 2), &middle)
                 if let middle { _ = ask(middle, kAXRoleAttribute) }
@@ -138,6 +142,7 @@ extension Focus {
         /// Whether an error means that the thing has no such thing, and not that nobody answered.
         func isNone(_ error: AXError) -> Bool { ![.cannotComplete, .invalidUIElement, .apiDisabled, .failure].contains(error) }
         var children: CFArray?
+        guard isTime(for: thing) else { return nil }
         let error = AXUIElementCopyAttributeValues(thing, kAXChildrenAttribute as CFString, 0, 8, &children)
         guard error == .success || isNone(error) else { return nil }
         var inside: [Kind] = []
@@ -153,6 +158,7 @@ extension Focus {
             var isWritten = element(editable) != nil || KeyScene.text.contains(kind.role)
             for name in [kAXValueAttribute, kAXSelectedTextRangeAttribute] where name != kAXValueAttribute || !["AXSlider", "AXCheckBox"].contains(kind.role) {
                 var mayBeSet: DarwinBoolean = false
+                guard isTime(for: thing) else { return nil }
                 let error = AXUIElementIsAttributeSettable(thing, name as CFString, &mayBeSet)
                 guard error == .success || isNone(error) else { return nil }
                 isWritten = isWritten || error == .success && mayBeSet.boolValue
@@ -163,10 +169,12 @@ extension Focus {
         // While a field shows suggestions, Chrome and Firefox say that the one marked has the keyboard. The caret stays in
         // the field, and that is what an arrow key would move.
         var caret: CFTypeRef?
+        guard isTime(for: thing) else { return nil }
         let found = AXUIElementCopyAttributeValue(thing, kAXSelectedTextMarkerRangeAttribute as CFString, &caret)
         guard found == .success || isNone(found) else { return nil }
         if let caret, CFGetTypeID(caret) == AXTextMarkerRangeGetTypeID() {
             var place: CFTypeRef?
+            guard isTime(for: thing) else { return nil }
             AXUIElementCopyParameterizedAttributeValue(thing, kAXUIElementForTextMarkerParameterizedAttribute as CFString,
                                                        AXTextMarkerRangeCopyStartMarker(caret as! AXTextMarkerRange), &place)
             guard let place = element(place), let answers = ask(place, kAXRoleAttribute, kAXSubroleAttribute, "AXEditableAncestor"),
