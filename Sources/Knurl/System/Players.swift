@@ -248,14 +248,20 @@ enum Players {
 
 /// The players on this Mac and where Knurl stands with each, for Settings. Main thread only.
 final class PlayerList: ObservableObject {
-    static let shared = PlayerList(Players.installed.map { Row(player: $0, name: Apps.name(of: $0.id) ?? $0.id) })
+    static let shared = PlayerList(Players.installed.map { Row($0) })
 
     struct Row: Equatable, Identifiable {
         let player: Player
         let name: String
         /// nil until macOS has been asked.
-        var standing: Players.Standing?
+        let standing: Players.Standing?
         var id: String { player.id }
+
+        init(_ player: Player, standing: Players.Standing? = nil) {
+            self.player = player
+            self.standing = standing
+            name = Apps.name(of: player.id) ?? player.id
+        }
     }
 
     @Published private(set) var rows: [Row]
@@ -269,16 +275,12 @@ final class PlayerList: ObservableObject {
         self.isFixed = isFixed
     }
 
-    /// Asks macOS again, which puts nothing on the screen.
+    /// Asks macOS again which players there are and where Knurl stands with each, which puts nothing on the screen.
     func refresh() {
         guard !isFixed else { return }
-        let players = rows.map(\.player)
         DispatchQueue.global(qos: .userInitiated).async {
-            let standings = players.map { Players.standing(with: $0) }
-            DispatchQueue.main.async {
-                let rows = zip(self.rows, standings).map { Row(player: $0.player, name: $0.name, standing: $1) }
-                if rows != self.rows { self.rows = rows }
-            }
+            let rows = Players.installed.map { Row($0, standing: Players.standing(with: $0)) }
+            DispatchQueue.main.async { if rows != self.rows { self.rows = rows } }
         }
     }
 

@@ -231,9 +231,7 @@ extension SettingsRootView {
                 return SettingsRootView(store: .preview(settings), feed: .preview(touches: touches, slide: slide, corners: corners),
                                         permissions: .preview(accessibility: accessibility),
                                         shortcuts: .preview(["Morning Routine", "Start Focus", "Toggle Dark Mode"]),
-                                        players: PlayerList(zip(Player.all, players).map { player, standing in
-                                            .init(player: player, name: Apps.name(of: player.id) ?? player.id, standing: standing)
-                                        }, isFixed: true),
+                                        players: PlayerList(zip(Player.all, players).map { .init($0, standing: $1) }, isFixed: true),
                                         taps: taps(), updater: .preview(update), tab: tab, pending: pending)
             }
         }

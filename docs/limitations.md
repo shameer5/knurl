@@ -49,6 +49,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - whether macOS asks when Connect is pressed, and whether it honours the entitlement of an app that is signed ad-hoc. The answer it gives without asking is the same with the entitlement and without it;
   - what the rows in Settings say after an update, and after Knurl has been switched off for a player in System Settings;
   - whether a player that hangs is given up in time. The waits are macOS's to keep, and it does not keep them towards one's own process, which is where they were tried;
+  - what others report of these players and was not seen here. The first release of macOS 26 is said to have let no other app read a song that Music streams and that is not in the library, which would leave nothing to scrub, until 26.1 or 26.3. Spotify is said to give a wrong place while it fades one song into the next;
   - a player whose sound comes from a speaker in another room, two that play at once, and one that quits in the middle of a slide;
   - the lock screen;
   - macOS 14 and 15. Apple does not write since which version macOS says which app is making sound. Where it does not, the players are asked in the table's order;

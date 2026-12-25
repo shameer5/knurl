@@ -139,6 +139,13 @@ extension SelfTest {
         check("macOS says where Knurl stands with a player that runs, and each answer is told apart",
               standing == .allowed && gone == .notOpen
                   && [errAEEventNotPermitted, errAEEventWouldRequireUserConsent, procNotFound].map { Players.Standing(OSStatus($0)) } == [.refused, .notAsked, .notOpen], "")
+        // From an empty list: a player that came to this Mac while Knurl was running has to turn up as well.
+        let list = PlayerList([])
+        list.refresh()
+        let patience = Date().addingTimeInterval(3)
+        while list.rows.isEmpty, Date() < patience { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("Settings lists the players that are on this Mac now, each with where Knurl stands",
+              list.rows == Players.installed.map { .init($0, standing: .allowed) }, "\(list.rows.count)")
         check("no event of a slide may make macOS put a question on the screen", Players.mode & AESendMode(kAEDoNotPromptForUserConsent) != 0, "")
 
         // The real look around, at the start of every slide: who runs, who is in front, who makes sound.
