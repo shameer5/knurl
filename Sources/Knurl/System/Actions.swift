@@ -105,7 +105,7 @@ enum Actions {
         }
     }
 
-    private static func cgFlags(_ raw: UInt) -> CGEventFlags {
+    static func cgFlags(_ raw: UInt) -> CGEventFlags {
         let modifiers = NSEvent.ModifierFlags(rawValue: raw)
         var flags: CGEventFlags = []
         if modifiers.contains(.command) { flags.insert(.maskCommand) }

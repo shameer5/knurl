@@ -1,0 +1,165 @@
+import AppKit
+import Carbon.HIToolbox
+import IOKit.pwr_mgt
+import KnurlCore
+
+/// What Knurl does with an app in front that moves its video by keys and by nothing else: it looks, and it presses.
+/// `KeyScene` in KnurlCore says whether a key may go there. Behind a protocol so that the checks have a made-up one:
+/// a real key is pressed for a finger on the trackpad and for nothing else.
+protocol SeekKeyboard {
+    /// The process of the app with these keys, if it is in front.
+    func process(of keys: SeekKeys) -> pid_t?
+    /// Whether it keeps the display from going to sleep, as it does while a video plays in it.
+    func showsVideo(_ keys: SeekKeys, in process: pid_t) -> Bool
+    /// Everything that speaks for or against a key in that process, as it is at this moment.
+    func look(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene
+    func press(_ key: KeyCombo, in process: pid_t)
+}
+
+struct RealSeekKeyboard: SeekKeyboard {
+    func process(of keys: SeekKeys) -> pid_t? {
+        NSWorkspace.shared.frontmostApplication.flatMap { $0.bundleIdentifier == keys.id ? $0.processIdentifier : nil }
+    }
+
+    func showsVideo(_ keys: SeekKeys, in process: pid_t) -> Bool {
+        Self.holds(of: process).contains { keys.isVideo(hold: $0.kind, named: $0.name) }
+    }
+
+    /// With what a process keeps the Mac or its display from going to sleep. macOS says it to anyone, and asks
+    /// neither the user nor the app.
+    static func holds(of process: pid_t) -> [(kind: String, name: String)] {
+        var list: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&list) == kIOReturnSuccess,
+              let all = list?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return [] }
+        return (all[NSNumber(value: process)] ?? []).compactMap { hold in
+            guard let kind = hold[kIOPMAssertionTypeKey] as? String, let name = hold[kIOPMAssertionNameKey] as? String else { return nil }
+            return (kind, name)
+        }
+    }
+
+    func look(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene {
+        func scene(_ focus: Focus?) -> KeyScene {
+            let front = NSWorkspace.shared.frontmostApplication
+            let held = CGEventSource.flagsState(.combinedSessionState).intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl])
+            return KeyScene(isLocked: Session.isLocked || !Session.isOnScreen,
+                            front: front?.processIdentifier == process ? front?.bundleIdentifier : nil, allowed: allowed,
+                            hasAccess: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled(), modifierHeld: !held.isEmpty, focus: focus)
+        }
+        // The app is asked only once nothing else speaks against a key. That may take it a moment, so the rest is
+        // looked at again afterwards.
+        let first = scene(nil)
+        guard first.refusal(of: keys) == .unknown, let focus = Focus.read(in: process) else { return first }
+        return scene(focus)
+    }
+
+    /// Straight to the process that was looked at. A key that went the way of the keyboard's own would go to
+    /// whatever has come to the front since.
+    func press(_ key: KeyCombo, in process: pid_t) {
+        for event in Self.events(for: key) { event.postToPid(process) }
+    }
+
+    /// The key going down and coming up again, with its own modifiers and none that somebody holds. macOS marks the
+    /// arrow keys by itself.
+    static func events(for key: KeyCombo) -> [CGEvent] {
+        let source = CGEventSource(stateID: .privateState)
+        return [true, false].compactMap { down in
+            let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key.keyCode), keyDown: down)
+            event?.flags.subtract([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskAlphaShift])
+            event?.flags.formUnion(Actions.cgFlags(key.modifiers))
+            return event
+        }
+    }
+}
+
+extension Focus {
+    /// How long an app gets to say what has the keyboard in it, in seconds and for all the questions together. A
+    /// choice of feel, as for a player.
+    private static let toAnswer = 0.5
+    /// How far out it is followed. Pages say nothing of the many boxes that are there for looks alone.
+    private static let deepest = 100
+
+    /// Asks an app through Accessibility what has the keyboard in it. nil if it does not say, or not in time.
+    ///
+    /// The questions are what kind of thing it is and whether text can be put into it, what kinds of things are around
+    /// it, and what kind the first few things in it are. No name, no text, no value and no address is asked for.
+    static func read(in process: pid_t) -> Focus? {
+        let deadline = ProcessInfo.processInfo.systemUptime + toAnswer
+        /// One answer for each name, nil where the thing has no such thing. No answers at all if it did not say.
+        func ask(_ thing: AXUIElement, _ names: String...) -> [CFTypeRef?]? {
+            let left = deadline - ProcessInfo.processInfo.systemUptime
+            guard left > 0 else { return nil }
+            AXUIElementSetMessagingTimeout(thing, Float(left))
+            var answers: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(thing, names as CFArray, [], &answers) == .success,
+                  let answers = answers as? [CFTypeRef], answers.count == names.count else { return nil }
+            return answers
+        }
+        func element(_ answer: CFTypeRef?) -> AXUIElement? {
+            answer.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+        }
+        func kind(_ answers: [CFTypeRef?]?) -> Kind? {
+            (answers?[0] as? String).map { Kind(role: $0, subrole: answers?[1] as? String) }
+        }
+
+        let app = AXUIElementCreateApplication(process)
+        guard let first = ask(app, kAXRoleAttribute, kAXFocusedUIElementAttribute) else { return nil }
+        guard let thing = element(first[1]) else {
+            // Chromium describes no page until something that reads the screen has asked. Being asked for the app's own
+            // role is enough for some versions. The others wait until the page itself is, and what is in the middle of
+            // the window leads to it. The answer comes a moment later, so the next look finds it.
+            if let window = element(ask(app, kAXFocusedWindowAttribute)?[0]), let place = ask(window, kAXPositionAttribute, kAXSizeAttribute),
+               let corner = point(place[0]), let size = size(place[1]) {
+                var middle: AXUIElement?
+                AXUIElementCopyElementAtPosition(app, Float(corner.x + size.width / 2), Float(corner.y + size.height / 2), &middle)
+                if let middle { _ = ask(middle, kAXRoleAttribute) }
+            }
+            return nil
+        }
+        let answers = ask(thing, kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute, "AXEditableAncestor", "AXHighestEditableAncestor")
+        guard let answers, let own = kind(answers) else { return nil }
+
+        var around: [Kind] = [], next = element(answers[2])
+        while let outer = next, (around.last ?? own).role != kAXWindowRole, around.count < deepest {
+            let answers = ask(outer, kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute)
+            guard let answers, let kind = kind(answers) else { return nil }
+            around.append(kind)
+            next = element(answers[2])
+        }
+
+        /// Whether an error means that the thing has no such thing, and not that nobody answered.
+        func isNone(_ error: AXError) -> Bool { ![.cannotComplete, .invalidUIElement, .apiDisabled, .failure].contains(error) }
+        var children: CFArray?
+        let error = AXUIElementCopyAttributeValues(thing, kAXChildrenAttribute as CFString, 0, 8, &children)
+        guard error == .success || isNone(error) else { return nil }
+        var inside: [Kind] = []
+        for child in children as? [AXUIElement] ?? [] {
+            guard let kind = kind(ask(child, kAXRoleAttribute, kAXSubroleAttribute)) else { return nil }
+            inside.append(kind)
+        }
+
+        // Safari says that the value of whatever is being written may be set, Chrome that the selection in it may be.
+        // Both also name what it is a part of. Never what stands in it.
+        var takesText = element(answers[3]) != nil || element(answers[4]) != nil
+        for name in [kAXValueAttribute, kAXSelectedTextRangeAttribute] {
+            var mayBeSet: DarwinBoolean = false
+            let error = AXUIElementIsAttributeSettable(thing, name as CFString, &mayBeSet)
+            guard error == .success || isNone(error) else { return nil }
+            takesText = takesText || error == .success && mayBeSet.boolValue
+        }
+        // Last, since the keyboard may have gone elsewhere while all this was asked.
+        guard let focused = ask(thing, kAXFocusedAttribute) else { return nil }
+        return Focus(kind: own, isFocused: focused[0] as? Bool ?? false, takesText: takesText, around: around, inside: inside)
+    }
+
+    private static func point(_ answer: CFTypeRef?) -> CGPoint? {
+        guard let answer, CFGetTypeID(answer) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        return AXValueGetValue(answer as! AXValue, .cgPoint, &point) ? point : nil
+    }
+
+    private static func size(_ answer: CFTypeRef?) -> CGSize? {
+        guard let answer, CFGetTypeID(answer) == AXValueGetTypeID() else { return nil }
+        var size = CGSize.zero
+        return AXValueGetValue(answer as! AXValue, .cgSize, &size) ? size : nil
+    }
+}
