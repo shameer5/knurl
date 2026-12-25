@@ -31,7 +31,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - A page that hides a text field from Accessibility hides it from Knurl.
   - The key is pressed some thousandths of a second after the look. If the keyboard goes into a text field in between, the caret there moves by one.
   - Players that call themselves an application get no key. JW Player does, by its source.
-  - A player in a frame gets one only if something in the frame says that it has the keyboard. In Chrome, Arc, Dia, Edge, Brave and Firefox a bare video, without a player's own controls around it, gets none.
+  - A player in a frame gets one only if something in the frame says that it has the keyboard. In Chrome, Arc, Dia, Edge, Brave and Firefox a video that shows no controls gets none.
   - Knurl asks which app plays a video, not which window. If one plays in another window of the app in front, or in a small window of its own over the page, the key goes to what has the keyboard.
   - A site kept in the Dock as an app of its own is an app that Knurl does not know. So are Vivaldi, Opera, Orion and Zen.
   - A browser that is asked what has the keyboard keeps a description of its pages from then on, as it does for VoiceOver, and that costs it some work.
