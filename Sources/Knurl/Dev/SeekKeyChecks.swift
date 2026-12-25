@@ -242,6 +242,12 @@ extension SelfTest {
         let pinned = slide([32])
         check("one that is not switched on is not even looked at, and none is while a player is pinned",
               [off, pinned].allSatisfy { $0.state.pressed.isEmpty && $0.state.looks + $0.state.lists == 0 } && off.note == "Nothing to scrub", "\(off.note ?? ""), \(pinned.note ?? "")")
+        // Settings shows Automatic for a pinned player that has left this Mac, and so does the look at the players.
+        let look = Players.look
+        Players.look = { _, front in look(nil, front) }
+        let gone = slide([32]).state.pressed
+        Players.look = look
+        check("a pinned player that has left this Mac does not keep the keys from the app in front", gone == "→→→→", gone)
         let telling = Log.store.lines.filter { line in line.id > quiet && [safari.id, Apps.name(of: safari.id) ?? safari.id].contains(where: line.message.contains) }
         check("the log says what a slide pressed, and not in which app", telling.isEmpty && Log.store.lines.contains { $0.id > quiet && $0.message.contains("→, ") },
               telling.first?.message ?? "")

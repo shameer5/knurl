@@ -218,7 +218,7 @@ final class GestureRouter {
         let pinned = settings.playbackPlayer, front = Players.front(), pressable = settings.seekKeyApps
         Players.queue.async { [queue] in
             let (choice, asOf) = Players.choose(pinned: pinned, front: front, pressable: pressable)
-            if case let .press(keys) = choice { return self.jog(scrub, with: keys) }
+            if case let .press(keys) = choice { return self.jog(scrub, with: keys, pinned: pinned) }
             guard case let .scrub(player, reading) = choice else { return queue.async { self.giveUp(scrub, choice) } }
             queue.sync { self.found(player, reading, asOf: asOf, for: scrub) }
             self.lead(player, from: reading, along: scrub)
@@ -293,15 +293,16 @@ final class GestureRouter {
     /// The app in front takes seek keys. It is looked at afresh for every single one, and once as the slide begins: so
     /// whatever speaks against a key is said at once, and a browser that describes its pages only when it is asked
     /// has a head start. Runs on the players' queue, like everything that waits for another app.
-    private func jog(_ scrub: Scrub, with keys: SeekKeys) {
+    private func jog(_ scrub: Scrub, with keys: SeekKeys, pinned: String?) {
         func now() -> Double { ProcessInfo.processInfo.systemUptime }
         func step() -> JogSlide.Step { queue.sync { scrub.jog.step(at: now()) } }
         func stop(_ why: KeyScene.Refusal) { queue.async { self.giveUp(scrub, .press(keys), because: why) } }
         guard let process = SeekKeys.keyboard.process(of: keys) else { return stop(.notInFront) }
         /// The apps that get keys as Settings stand now. None do any more if Knurl was switched off, the edge given another
-        /// job or a player picked since the slide began.
+        /// job or a player picked since the slide began. `pinned` is what was picked then, which pinned nothing: no
+        /// player, or one that has left this Mac.
         func allowed() -> Set<String> {
-            queue.sync { settings.enabled && settings[scrub.edge] == .playback && settings.playbackPlayer == nil ? settings.seekKeyApps : [] }
+            queue.sync { settings.enabled && settings[scrub.edge] == .playback && settings.playbackPlayer == pinned ? settings.seekKeyApps : [] }
         }
         /// nil if a key may be pressed now. An app that does not say what has the keyboard is asked again for a while.
         func refusal() -> KeyScene.Refusal? {
