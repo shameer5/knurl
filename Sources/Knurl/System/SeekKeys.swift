@@ -123,7 +123,7 @@ extension Focus {
             }
             return nil
         }
-        let answers = ask(thing, kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute, "AXEditableAncestor", "AXHighestEditableAncestor")
+        let answers = ask(thing, kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute, "AXEditableAncestor")
         guard let answers, let own = kind(answers) else { return nil }
 
         var around: [Kind] = [], next = element(answers[2])
@@ -147,7 +147,7 @@ extension Focus {
 
         // Safari says that the value of whatever is being written may be set, Chrome that the selection in it may be.
         // Both also name what it is a part of. Never what stands in it.
-        var takesText = element(answers[3]) != nil || element(answers[4]) != nil
+        var takesText = element(answers[3]) != nil
         for name in [kAXValueAttribute, kAXSelectedTextRangeAttribute] {
             var mayBeSet: DarwinBoolean = false
             let error = AXUIElementIsAttributeSettable(thing, name as CFString, &mayBeSet)

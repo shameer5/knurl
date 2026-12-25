@@ -9,7 +9,8 @@ import os
 /// hears of it.
 private final class MadeUpThing: NSAccessibilityElement {
     var isFocused = true
-    var isEditable = false
+    /// What may be set in something that is being written: its value, as Safari says, or the selection, as Chrome does.
+    var settable: Selector?
     var editableAncestor: MadeUpThing?
 
     init(_ role: String, _ subrole: String? = nil, _ children: [MadeUpThing] = []) {
@@ -28,7 +29,8 @@ private final class MadeUpThing: NSAccessibilityElement {
 
     override func isAccessibilityFocused() -> Bool { isFocused }
     override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
-        selector == #selector(NSAccessibilityElement.setAccessibilityValue(_:)) ? isEditable : super.isAccessibilitySelectorAllowed(selector)
+        [#selector(setAccessibilityValue(_:)), #selector(setAccessibilitySelectedTextRange(_:))].contains(selector)
+            ? selector == settable : super.isAccessibilitySelectorAllowed(selector)
     }
     // The old way in, which is the only one for a word that is the browsers' own and not macOS's.
     @available(macOS, deprecated: 10.10)
@@ -150,6 +152,11 @@ extension SelfTest {
             off.seekKeyApps = []
             GestureRouter.shared.apply(off)
         })
+        expect("Knurl switched off midway", "→", "Nothing to scrub", slide(there, every: 0.02) { _ in
+            var off = settings
+            off.enabled = false
+            GestureRouter.shared.apply(off)
+        })
         state = .init(delay: 0.4)
         expect("a finger that turned back while the app was asked", "", nil, slide([6, -6], every: 0.3, over: state))
         state = .init(isInFront: false)
@@ -163,6 +170,10 @@ extension SelfTest {
         _ = slide([6])
         let jumping = slide([6], over: state, rightAfterAnother: true)
         check("a video that was moved a moment ago is taken to be playing still", jumping.state.pressed == "→", jumping.note ?? "")
+        settings.sensitivity = 2
+        let sensitive = slide(there).state.pressed
+        settings.sensitivity = 1
+        check("sensitivity makes a slide press more often", sensitive == "→→→→→", sensitive)
         settings.seekKeyApps = Set(SeekKeys.all.map(\.id)).subtracting([safari.id])
         let off = slide([32])
         settings.seekKeyApps = [safari.id]
@@ -194,7 +205,10 @@ extension SelfTest {
         }
         func thing(_ role: String, _ subrole: String? = nil, _ inside: MadeUpThing...) -> MadeUpThing { MadeUpThing(role, subrole, inside) }
         func video() -> MadeUpThing { thing("AXGroup", nil, thing("AXGroup"), thing("AXButton"), thing("AXSlider")) }
-        func editable(_ thing: MadeUpThing) -> MadeUpThing { thing.isEditable = true; return thing }
+        func editable(_ thing: MadeUpThing, by settable: Selector = #selector(NSAccessibilityElement.setAccessibilityValue(_:))) -> MadeUpThing {
+            thing.settable = settable
+            return thing
+        }
         func hidden(_ thing: MadeUpThing) -> MadeUpThing { thing.isFocused = false; return thing }
         /// The nth thing directly on the page.
         func child(_ n: Int) -> (MadeUpThing) -> MadeUpThing? { { ($0.first("AXWebArea")?.accessibilityChildren() as? [MadeUpThing])?[n] } }
@@ -221,11 +235,15 @@ extension SelfTest {
                                                                  on: thing("AXToolbar", nil, thing("AXButton")), thing("AXWebArea", nil, video())))
         expect("text", "a page that is being written", verdict({ $0.first("AXWebArea") }, on: editable(thing("AXWebArea", nil, thing("AXGroup")))))
         expect("text", "a group that is being written", verdict(child(0), on: thing("AXWebArea", nil, editable(video()))))
+        expect("text", "one of which only the selection may be set",
+               verdict(child(0), on: thing("AXWebArea", nil, editable(video(), by: #selector(NSAccessibilityElement.setAccessibilitySelectedTextRange(_:))))))
         let written = thing("AXGroup"), button = thing("AXButton")
         button.editableAncestor = written
         expect("text", "a button in what is being written", verdict(child(1), on: thing("AXWebArea", nil, written, button)))
         expect("unknown", "what stands in for a thing that is hidden", verdict(child(0), on: thing("AXWebArea", nil, hidden(video()))))
         expect("application", "an application", verdict(child(0), on: thing("AXWebArea", nil, thing("AXGroup", "AXWebApplication", video()))))
+        expect("application", "one with an application eighth in it", verdict(child(0), on: thing("AXWebArea", nil,
+            MadeUpThing("AXGroup", nil, (1...7).map { _ in thing("AXButton") } + [thing("AXGroup", "AXWebApplication")]))))
         expect("elsewhere", "a cell of a table", verdict({ $0.first("AXCell")?.first("AXGroup") },
                                                          on: thing("AXWebArea", nil, thing("AXTable", nil, thing("AXRow", nil, thing("AXCell", nil, video()))))))
         expect("unknown", "nothing", verdict({ _ in nil }, on: thing("AXWebArea", nil, video())))
@@ -254,7 +272,7 @@ extension SelfTest {
         // The self-test is behind whatever app is in front. With this page in it a key would be right, were it in front.
         NSApp.setAccessibilityApplicationFocusedUIElement(MadeUpThing("AXWindow", nil, [thing("AXWebArea", nil, video())]).first("AXGroup"))
         let behind = RealSeekKeyboard().look(safari, in: me, allowed: [safari.id])
-        check("an app that is not in front is asked nothing and gets no key", behind.focus == nil && [.notInFront, .locked].contains(behind.refusal(of: safari)),
+        check("an app that is not in front is asked nothing and gets no key", behind.focus == nil && behind.front == nil && [.notInFront, .locked].contains(behind.refusal(of: safari)),
               "\(behind)")
 
         // The events are made and looked at. Nothing here sends one.
@@ -273,11 +291,11 @@ extension SelfTest {
         let name = "com.shameer.knurl.selftest \(UInt32.random(in: 0...UInt32.max))"
         var hold = IOPMAssertionID(0)
         let made = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), name as CFString, &hold)
-        let held = RealSeekKeyboard.holds(of: me)
+        let held = RealSeekKeyboard.holds(of: me), others = RealSeekKeyboard.holds(of: getppid())
         if made == kIOReturnSuccess { IOPMAssertionRelease(hold) }
         check("macOS says what keeps the Mac or its display from going to sleep, and for whom",
               made == kIOReturnSuccess && held.contains { $0.kind == kIOPMAssertPreventUserIdleSystemSleep && $0.name == name }
-                  && !RealSeekKeyboard.holds(of: me).contains { $0.name == name } && !RealSeekKeyboard().showsVideo(safari, in: me),
+                  && !others.contains { $0.name == name } && !RealSeekKeyboard.holds(of: me).contains { $0.name == name } && !RealSeekKeyboard().showsVideo(safari, in: me),
               "\(held.count) held")
     }
 }
