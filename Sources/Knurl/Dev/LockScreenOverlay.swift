@@ -107,11 +107,12 @@ extension SelfTest {
         check("the panel in front of the lock screen draws the meter, and nothing that was not placed there",
               meterDrawn && labelLeftOut, "the meter drawn \(meterDrawn), a label from elsewhere left out \(labelLeftOut)")
 
-        // From here on `locked` stays true. It is the notice alone that takes the overlay away.
-        func goes(on notice: Notification.Name, nowDark: Bool = false) -> Bool {
+        // From here on `locked` stays true, and `dark` false until a slide begins in the dark. It is the notice alone that
+        // takes the overlay away: when macOS says that the display went dark it still answers that it is awake, as read
+        // at a lock screen of macOS 26.5.2.
+        func goes(on notice: Notification.Name) -> Bool {
             unseen(meter)
             let there = comesIn(panel)
-            dark = nowDark
             notices.post(name: notice, object: nil)
             return there && goes(panel)
         }
@@ -125,10 +126,9 @@ extension SelfTest {
               goes(on: Notification.Name("com.apple.screenIsUnlocked")) && staysAway(), "")
         check("it goes when macOS says that another account has the screen, and stays away",
               goes(on: NSWorkspace.sessionDidResignActiveNotification) && staysAway(), "")
-        let gone = goes(on: NSWorkspace.screensDidSleepNotification, nowDark: true) && staysAway()
-        dark = false
-        changeOfLevel()
-        check("it goes when macOS says that the display went dark, and comes back if the same finger lights it", gone && comesIn(panel), "")
+        let gone = goes(on: NSWorkspace.screensDidSleepNotification) && staysAway()
+        notices.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        check("it goes when macOS says that the display went dark, and comes back when macOS says that it is lit", gone && comesIn(panel), "")
 
         dark = true
         unseen(meter)

@@ -42,6 +42,9 @@ final class HUD {
     private lazy var lockScreen = makeSpace(makeLockScreenPanel())
     /// The same, for as long as an overlay is there.
     private var raised: LockScreenSpace?
+    /// macOS has said that the display went dark, and not yet that it is lit. Its word is kept: at a lock screen of macOS
+    /// 26.5.2, asked in the moment it said so, it still answered that the display was awake.
+    private var saidDark = false
 
     #if DEBUG
     /// For the self-test, which has to find these windows: the first to put it where it should not be.
@@ -56,14 +59,16 @@ final class HUD {
         self.isLocked = isLocked
         self.isDark = isDark
         self.makeSpace = makeSpace
-        let workspace = notices ?? NSWorkspace.shared.notificationCenter
-        for (center, name, why) in [
-            (notices ?? DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsUnlocked"), "the Mac was unlocked"),
-            (workspace, NSWorkspace.screensDidSleepNotification, "the display went dark"),
-            (workspace, NSWorkspace.sessionDidResignActiveNotification, "another account has the screen"),
-        ] {
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.leaveLockScreen(because: why) }
+        func watch(_ name: Notification.Name, in center: NotificationCenter = NSWorkspace.shared.notificationCenter,
+                   _ change: @escaping (HUD) -> Void) {
+            (notices ?? center).addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                if let self { change(self) }
+            }
         }
+        watch(.init("com.apple.screenIsUnlocked"), in: DistributedNotificationCenter.default()) { $0.leaveLockScreen(because: "the Mac was unlocked") }
+        watch(NSWorkspace.sessionDidResignActiveNotification) { $0.leaveLockScreen(because: "another account has the screen") }
+        watch(NSWorkspace.screensDidSleepNotification) { $0.displayChanged(toDark: true) }
+        watch(NSWorkspace.screensDidWakeNotification) { $0.displayChanged(toDark: false) }
     }
 
     /// `level` nil means the target cannot be controlled right now (no backlight, an HDMI audio output…).
@@ -131,7 +136,7 @@ final class HUD {
     private func place(_ content: HUDModel.Content, mayShowAtLockScreen fit: Bool) {
         model.contentAtLockScreen = fit && isLocked() ? content : nil
         if LockScreen.mayCarryOverlay(fit: fit, locked: model.contentAtLockScreen != nil, accountOnScreen: Session.isOnScreen,
-                                      displayLit: !isDark()) {
+                                      displayLit: isLit) {
             if raise(content) { return }
             model.contentAtLockScreen = nil
         }
@@ -155,8 +160,20 @@ final class HUD {
         default: break
         }
         guard lockScreen.show() else { return false }
-        if raised == nil { Log.add(.app, "lock screen overlay: put in its own space, and macOS told to show that") }
+        guard raised == nil else { return true }
         raised = lockScreen
+        Log.add(.app, "lock screen overlay: put in its own space, and macOS told to show that")
+        // The touch that asks for an overlay can be the one that lights a dark lock screen. What is shown while it
+        // lights up is dropped again a fraction of a second later: so say the notes of another project, nocta, on macOS
+        // 26.6.2. At the one wake watched on 26.5.2 nothing was. It costs little to say it twice more, the second time
+        // before a label begins to fade, at 1.2 s.
+        for delay in [0.4, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, model.visible, raised != nil else { return }
+                noteAtLockScreen("\(delay) s later")
+                placeAgainAtLockScreen()
+            }
+        }
         return true
     }
 
@@ -165,17 +182,23 @@ final class HUD {
     /// and 1512 by 982 points.
     private static let loginHeight: CGFloat = 180
 
-    /// What was in front of the lock screen goes with it at once, and with the light behind it. If the overlay is
-    /// not over yet, the rest of it is on the desktop. Only a display that went dark may have it back: the finger that
-    /// is still down can light it.
+    /// What was in front of the lock screen goes with it at once. If the overlay is not over yet, the rest of it is on
+    /// the desktop.
     private func leaveLockScreen(because why: String) {
-        guard model.contentAtLockScreen != nil else { return }
+        guard let content = model.contentAtLockScreen else { return }
         Log.add(.app, "lock screen overlay: taken away, \(why)")
-        if !isDark() { model.contentAtLockScreen = nil }
-        raised?.takeDown()
-        raised = nil
-        placeOnPointerScreen()
+        place(content, mayShowAtLockScreen: false)
     }
+
+    /// It goes with the light too, and comes back with it if it is not over yet.
+    private func displayChanged(toDark dark: Bool) {
+        saidDark = dark
+        guard model.contentAtLockScreen != nil else { return }
+        placeAgainAtLockScreen()
+        noteAtLockScreen(dark ? "the display went dark" : "the display lit up")
+    }
+
+    private var isLit: Bool { !saidDark && !isDark() }
 
     /// When a full-screen space closes while this panel is ordered out, which it nearly always is, macOS leaves
     /// the panel on the one space it lands on. It still puts the panel on spaces made afterwards, and never
@@ -217,17 +240,6 @@ final class HUD {
     /// in front is not all there is to that, and the developer build keeps what it was told.
     private func confirmSeen(mayRemake: Bool = true) {
         noteAtLockScreen("asked for")
-        // The touch that asks for an overlay can be the one that lights a dark lock screen. macOS then puts the lock
-        // screen together again, and drops what was shown in front of it before it was done, a fraction of a second
-        // later: so say the notes of another project, nocta, on macOS 26.6.2. So there it is shown twice more: with the
-        // second look, and once again before a label begins to fade, at 1.2 s.
-        for delay in [0.4, 0.8] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, model.visible, model.contentAtLockScreen != nil else { return }
-                noteAtLockScreen("\(delay) s later")
-                placeAgainAtLockScreen()
-            }
-        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self, model.visible, model.contentAtLockScreen == nil, let panel, panel.isVisible else { return }
             let (drawn, here) = (panel.occlusionState.contains(.visible), panel.isOnActiveSpace)
@@ -261,10 +273,10 @@ final class HUD {
     private func noteAtLockScreen(_ moment: String) {
         #if DEBUG
         guard isLocked() else { return }
-        Log.add(.app, "lock screen overlay: \(moment), the Mac is locked, display \(isDark() ? "dark" : "lit"), "
+        Log.add(.app, "lock screen overlay: \(moment), the Mac is locked, display \(isLit ? "lit" : "dark"), "
             + "this account \(Session.isOnScreen ? "has" : "does not have") the screen, "
             + (raised.map { "in front of the lock screen: \($0.report)" }
-                ?? (model.contentAtLockScreen != nil ? "not in front of the lock screen yet" : "left behind the lock screen")))
+                ?? (model.contentAtLockScreen != nil ? "not in front of the lock screen for now" : "left behind the lock screen")))
         #endif
     }
 
