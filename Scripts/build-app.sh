@@ -196,7 +196,8 @@ if ! grep -q -E '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,-]*runtime' <<<"$SIGNA
     exit 1
 fi
 # The one entitlement, and no other: without it no player can be connected, and the pages say that there is one.
-ENTITLED="$(codesign --display --entitlements - --xml "$APP" 2>/dev/null | plutil -convert xml1 -o - - | sed -n 's:.*<key>\(.*\)</key>.*:\1:p')"
+# Of an app with none codesign prints nothing, and plutil fails on that.
+ENTITLED="$(codesign --display --entitlements - --xml "$APP" 2>/dev/null | plutil -convert xml1 -o - - 2>/dev/null | sed -n 's:.*<key>\(.*\)</key>.*:\1:p' || true)"
 if [[ "$ENTITLED" != "$ENTITLEMENT" ]]; then
     rm -rf "$APP"
     echo "build-app: the app was signed with these entitlements and should have $ENTITLEMENT alone: ${ENTITLED:-none}. It was removed; nothing was packaged." >&2
