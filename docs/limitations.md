@@ -26,6 +26,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 - **A video in a browser or in IINA** is moved by pressing the app's own arrow keys, in an app you switch on for it. Nobody says where the video is or whether a key moved it, so there is no meter, only a count of what was pressed.
   - A video that is muted or set to repeat is not found in Safari, and one without a soundtrack is not found in Firefox. Neither browser keeps the display lit for one, and that is what Knurl goes by.
   - The video has to be playing, and the player or the page has to have the keyboard. If something else has it, the overlay says to click the video first, and on many players that click pauses it.
+  - The caret can stay in a field or in a half-written comment when a player is clicked. Knurl then takes it that something is being written, until some words on the page are clicked.
   - A page can give the arrow keys a meaning of its own while a video plays: the next photo, the next slide, a move in a game. Knurl cannot see that and presses all the same.
   - A page that shows another computer, or an editor that draws its text itself and has no field for it that Accessibility can see, looks to Knurl like any other group. An arrow key goes through to whatever is in there.
   - A page that hides a text field from Accessibility hides it from Knurl.

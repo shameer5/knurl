@@ -12,6 +12,8 @@ private final class MadeUpThing: NSAccessibilityElement {
     /// What may be set in something that is being written: its value, as Safari says, or the selection, as Chrome does.
     var settable: Selector?
     var editableAncestor: MadeUpThing?
+    /// What the caret of its page stands in, if there is one.
+    var caret: MadeUpThing?
 
     init(_ role: String, _ subrole: String? = nil, _ children: [MadeUpThing] = []) {
         super.init()
@@ -36,10 +38,25 @@ private final class MadeUpThing: NSAccessibilityElement {
     @available(macOS, deprecated: 10.10)
     override func accessibilityAttributeNames() -> [NSAccessibility.Attribute] {
         super.accessibilityAttributeNames() + (editableAncestor == nil ? [] : [NSAccessibility.Attribute(rawValue: "AXEditableAncestor")])
+            + (caret == nil ? [] : [NSAccessibility.Attribute(rawValue: kAXSelectedTextMarkerRangeAttribute)])
     }
     @available(macOS, deprecated: 10.10)
     override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
-        attribute.rawValue == "AXEditableAncestor" ? editableAncestor : super.accessibilityAttributeValue(attribute)
+        switch attribute.rawValue {
+        case "AXEditableAncestor": return editableAncestor
+        case kAXSelectedTextMarkerRangeAttribute where caret != nil:
+            let marker = AXTextMarkerCreate(nil, [1], 1)
+            return AXTextMarkerRangeCreate(nil, marker, marker)
+        default: return super.accessibilityAttributeValue(attribute)
+        }
+    }
+    @available(macOS, deprecated: 10.10)
+    override func accessibilityParameterizedAttributeNames() -> [NSAccessibility.ParameterizedAttribute] {
+        super.accessibilityParameterizedAttributeNames() + (caret == nil ? [] : [.init(rawValue: kAXUIElementForTextMarkerParameterizedAttribute)])
+    }
+    @available(macOS, deprecated: 10.10)
+    override func accessibilityAttributeValue(_ attribute: NSAccessibility.ParameterizedAttribute, forParameter parameter: Any?) -> Any? {
+        attribute.rawValue == kAXUIElementForTextMarkerParameterizedAttribute ? caret : super.accessibilityAttributeValue(attribute, forParameter: parameter)
     }
 }
 
@@ -240,6 +257,15 @@ extension SelfTest {
         let written = thing("AXGroup"), button = thing("AXButton")
         button.editableAncestor = written
         expect("text", "a button in what is being written", verdict(child(1), on: thing("AXWebArea", nil, written, button)))
+        // Chrome and Firefox say that the suggestion marked in a list has the keyboard. The caret is in the field above.
+        func withCaret(in place: MadeUpThing, _ thing: MadeUpThing) -> MadeUpThing { thing.caret = place; return thing }
+        let words = thing("AXStaticText"), comment = thing("AXStaticText")
+        comment.editableAncestor = written
+        for (what, place, wanted) in [("a field", thing("AXTextArea"), "text"), ("a comment", comment, "text"), ("words on the page", words, "a key")] {
+            expect(wanted, "a group with the caret in \(what)", verdict(child(1), on: thing("AXWebArea", nil, place, withCaret(in: place, video()))))
+        }
+        expect("elsewhere", "a slider whose value may be set", verdict(child(0), on: thing("AXWebArea", nil, editable(thing("AXSlider")))))
+        expect("a key", "a switch whose value may be set", verdict(child(0), on: thing("AXWebArea", nil, editable(thing("AXCheckBox", "AXSwitch")))))
         expect("unknown", "what stands in for a thing that is hidden", verdict(child(0), on: thing("AXWebArea", nil, hidden(video()))))
         expect("application", "an application", verdict(child(0), on: thing("AXWebArea", nil, thing("AXGroup", "AXWebApplication", video()))))
         expect("application", "one with an application eighth in it", verdict(child(0), on: thing("AXWebArea", nil,

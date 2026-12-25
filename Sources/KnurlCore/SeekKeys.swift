@@ -98,7 +98,7 @@ public struct Focus: Equatable, Sendable {
     public var kind: Kind
     /// Whether it says itself that it has the keyboard.
     public var isFocused: Bool
-    /// Whether something could be typed into it, whatever it calls itself.
+    /// Whether something could be typed into it, whatever it calls itself, or into what the caret stands in.
     public var takesText: Bool
     /// What it is in, from the nearest thing out to the window.
     public var around: [Kind]
@@ -168,7 +168,8 @@ public struct KeyScene: Equatable, Sendable {
         return focus.map { Self.refusal(of: $0, in: keys.place) } ?? .unknown
     }
 
-    private static let text: Set = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXSecureTextField", "AXDateField", "AXTimeField"]
+    /// The kinds that something is typed into.
+    public static let text: Set = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXSecureTextField", "AXDateField", "AXTimeField"]
     /// The kinds that get a key. A player on a page is a group, the page itself has the keyboard when nothing on it
     /// was clicked, and the rest are what a click on a player's own controls leaves it with. No other kind does.
     private static let taking: Set = ["AXGroup", "AXWebArea", "AXButton", "AXCheckBox", "AXLink"]

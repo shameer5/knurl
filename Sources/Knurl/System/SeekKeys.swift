@@ -89,7 +89,8 @@ extension Focus {
     /// Asks an app through Accessibility what has the keyboard in it. nil if it does not say, or not in time.
     ///
     /// The questions are what kind of thing it is and whether text can be put into it, what kinds of things are around
-    /// it, and what kind the first few things in it are. No name, no text, no value and no address is asked for.
+    /// it, what kind the first few things in it are, and the same of what the caret stands in. No name, no text, no value
+    /// and no address is asked for.
     static func read(in process: pid_t) -> Focus? {
         let deadline = ProcessInfo.processInfo.systemUptime + toAnswer
         /// One answer for each name, nil where the thing has no such thing. No answers at all if it did not say.
@@ -145,14 +146,32 @@ extension Focus {
             inside.append(kind)
         }
 
-        // Safari says that the value of whatever is being written may be set, Chrome that the selection in it may be.
-        // Both also name what it is a part of. Never what stands in it.
-        var takesText = element(answers[3]) != nil
-        for name in [kAXValueAttribute, kAXSelectedTextRangeAttribute] {
-            var mayBeSet: DarwinBoolean = false
-            let error = AXUIElementIsAttributeSettable(thing, name as CFString, &mayBeSet)
-            guard error == .success || isNone(error) else { return nil }
-            takesText = takesText || error == .success && mayBeSet.boolValue
+        /// Whether something could be typed into a thing. nil if nobody answered. Safari says that the value of whatever
+        /// is being written may be set, Chrome that the selection in it may be, and both name what it is a part of. The
+        /// value of a slider may be set as well, and in Safari that of a switch.
+        func isWritten(_ thing: AXUIElement, _ kind: Kind, in editable: CFTypeRef?) -> Bool? {
+            var isWritten = element(editable) != nil || KeyScene.text.contains(kind.role)
+            for name in [kAXValueAttribute, kAXSelectedTextRangeAttribute] where name != kAXValueAttribute || !["AXSlider", "AXCheckBox"].contains(kind.role) {
+                var mayBeSet: DarwinBoolean = false
+                let error = AXUIElementIsAttributeSettable(thing, name as CFString, &mayBeSet)
+                guard error == .success || isNone(error) else { return nil }
+                isWritten = isWritten || error == .success && mayBeSet.boolValue
+            }
+            return isWritten
+        }
+        guard var takesText = isWritten(thing, own, in: answers[3]) else { return nil }
+        // While a field shows suggestions, Chrome and Firefox say that the one marked has the keyboard. The caret stays in
+        // the field, and that is what an arrow key would move.
+        var caret: CFTypeRef?
+        let found = AXUIElementCopyAttributeValue(thing, kAXSelectedTextMarkerRangeAttribute as CFString, &caret)
+        guard found == .success || isNone(found) else { return nil }
+        if let caret, CFGetTypeID(caret) == AXTextMarkerRangeGetTypeID() {
+            var place: CFTypeRef?
+            AXUIElementCopyParameterizedAttributeValue(thing, kAXUIElementForTextMarkerParameterizedAttribute as CFString,
+                                                       AXTextMarkerRangeCopyStartMarker(caret as! AXTextMarkerRange), &place)
+            guard let place = element(place), let answers = ask(place, kAXRoleAttribute, kAXSubroleAttribute, "AXEditableAncestor"),
+                  let kind = kind(answers), let isInText = isWritten(place, kind, in: answers[2]) else { return nil }
+            takesText = takesText || isInText
         }
         // Last, since the keyboard may have gone elsewhere while all this was asked.
         guard let focused = ask(thing, kAXFocusedAttribute) else { return nil }

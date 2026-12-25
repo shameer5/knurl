@@ -135,6 +135,7 @@ An arrow key moves the caret in what somebody is writing, a slider, the choice i
 - Nobody holds ⌘, ⇧, ⌥ or ⌃. An arrow key means something else with each of them.
 - The app says what has the keyboard, and that thing says so too. One that does not say is asked again for up to a second.
 - It takes no text: by its kind, because its text or the selection in it could be set, or because it is part of something that can be written in.
+- The caret does not stand in anything like that either. While a field shows suggestions, Chrome and Firefox say that the one marked has the keyboard, and an arrow key would still move the caret in the field.
 - In a browser it is the page, or a group, a button, a check box or a link on the page. That is what a click on a player leaves the keyboard with. Between it and its page there are only groups and plain lists. Everything else is refused because it is not on this list: sliders, lists to choose from, menus, tabs, tables, trees, toolbars, the browser's own fields and buttons, and whatever nobody thought of.
 - It does not call itself an application, nor does what it is in, as far as its page, nor one of the first eight things in it. That is how a page says that it keeps the keys for itself: a spreadsheet, a drawing, a game. Some players say it too, and get no key.
 - It is not the page of a frame, and not a group that holds nothing or holds another page. Mail and document sites keep what is being written in a frame, and a frame that has not said yet what in it has the keyboard looks like one of these. Safari's own word for a video is enough without anything in it.
@@ -163,7 +164,7 @@ These numbers are a choice of feel too.
 
 #### What the app is asked and sent
 
-- What kind of thing has the keyboard, whether it says so itself, and whether its text or the selection in it could be set. What kinds of things it is in, out to the window, and what kinds the first eight things in it are. If the app names nothing, where its window is and what kind of thing is in the middle of it, because that makes a Chromium browser look at its page. Never a title, a text, a value or an address.
+- What kind of thing has the keyboard, whether it says so itself, and whether its text or the selection in it could be set. What kinds of things it is in, out to the window, and what kinds the first eight things in it are. What kind of thing the caret stands in, and whether that takes text. If the app names nothing, where its window is and what kind of thing is in the middle of it, because that makes a Chromium browser look at its page. Never a title, a text, a value or an address.
 - It has half a second for all of these together. No app is asked but the one in front, and only if its switch is on and a video plays in it.
 - A browser that is asked begins to keep a description of its pages, the one it keeps for VoiceOver, and that is some work for it. When it stops is up to the browser.
 - The key goes down and up again, in the process that was asked and in no other, without any modifier.
