@@ -11,9 +11,11 @@
 #               otherwise "-" (ad-hoc). With a signature that stays the same from build to build, macOS keeps
 #               the Accessibility permission across rebuilds. docs/development.md, "Keeping permissions across rebuilds".
 #
-# No entitlements file: the app is not sandboxed. It loads private frameworks with dlopen and uses an
-# event tap, and the sandbox forbids both. Every build is signed with the hardened runtime, which needs none
-# for what Knurl does: the frameworks it loads are Apple's own, and it runs no code but its own.
+# The app is not sandboxed: it loads private frameworks with dlopen and uses an event tap, and the sandbox
+# forbids both. Every build is signed with the hardened runtime, and with one entitlement, the one in
+# Resources/Knurl.entitlements. Under the hardened runtime an app needs it before macOS will even ask the user
+# whether it may control a player. Nothing else Knurl does needs one: the frameworks it loads are Apple's own,
+# and it runs no code but its own.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -77,7 +79,7 @@ fi
 #    strings, and a dev binary all of them. Keep at least one marker longer than 15 bytes: the optimizer
 #    stores shorter literals inline, where `strings` cannot see them. In an optimized build "--snapshot"
 #    is only found through Snapshot's usage line, and "--selftest" and "--glossary" not at all.
-MARKERS=(--selftest --snapshot --glossary --glass-pad --pretend-update "Knurl Debug Console" "raw samples saved to" "palm-taps-journal.txt" "overlay-journal.txt")
+MARKERS=(--selftest --snapshot --glossary --glass-pad --pretend-update "Knurl Debug Console" "raw samples saved to" "palm-taps-journal.txt" "overlay-journal.txt" "a slide would find nothing to scrub")
 STRINGS="$(strings -a "$BUILT")"
 BAD=0
 for marker in "${MARKERS[@]}"; do
@@ -141,6 +143,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Then a slide along an edge of the trackpad can move the playback position. Knurl asks where the player is, how long the track is and whether it plays, and nothing else.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>
@@ -151,13 +155,14 @@ EOF
 
 # 4. Sign. The hardened runtime goes on whatever the identity: it is what keeps another program from starting
 #    Knurl with code of its own inside. A secure timestamp only means something with a real identity.
-SIGN_ARGS=(--force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" --options runtime)
+ENTITLEMENT="com.apple.security.automation.apple-events"
+SIGN_ARGS=(--force --identifier "$BUNDLE_ID" --options runtime --entitlements Resources/Knurl.entitlements)
 if [[ "$SIGN_ID" != "-" && "$SIGN_ID" != "$LOCAL_ID" ]]; then SIGN_ARGS+=(--timestamp); fi
 echo "==> codesign"
 if [[ "$SIGN_ID" == "$LOCAL_ID" ]]; then
     # The first time, macOS asks whether codesign may use the key. Nobody may be there to answer, so the wait
     # is bounded, and without an answer the build is signed ad-hoc as before.
-    codesign "${SIGN_ARGS[@]}" "$APP" &
+    codesign "${SIGN_ARGS[@]}" --sign "$SIGN_ID" "$APP" &
     SIGNING=$!
     # The timer writes nowhere. Otherwise its sleep outlives the build and holds a pipe open for 45 seconds.
     ( sleep 45; kill "$SIGNING" 2>/dev/null ) >/dev/null 2>&1 &
@@ -172,10 +177,10 @@ if [[ "$SIGN_ID" == "$LOCAL_ID" ]]; then
         # A codesign that was stopped leaves its half-written copy of the binary behind. Signed in, it is a
         # sealed file that is gone a moment later, and the check below fails.
         find "$APP" -name '*.cstemp' -delete
-        codesign --force --sign - --identifier "$BUNDLE_ID" --options runtime "$APP"
+        codesign "${SIGN_ARGS[@]}" --sign - "$APP"
     fi
 else
-    codesign "${SIGN_ARGS[@]}" "$APP"
+    codesign "${SIGN_ARGS[@]}" --sign "$SIGN_ID" "$APP"
 fi
 
 # 5. Check, then report.
@@ -190,6 +195,13 @@ if ! grep -q -E '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,-]*runtime' <<<"$SIGNA
     echo "build-app: the app was signed without the hardened runtime. It was removed; nothing was packaged." >&2
     exit 1
 fi
+# The one entitlement, and no other: without it no player can be connected, and the pages say that there is one.
+ENTITLED="$(codesign --display --entitlements - --xml "$APP" 2>/dev/null | plutil -convert xml1 -o - - | sed -n 's:.*<key>\(.*\)</key>.*:\1:p')"
+if [[ "$ENTITLED" != "$ENTITLEMENT" ]]; then
+    rm -rf "$APP"
+    echo "build-app: the app was signed with these entitlements and should have $ENTITLEMENT alone: ${ENTITLED:-none}. It was removed; nothing was packaged." >&2
+    exit 1
+fi
 
 echo
 echo "Bundle:        $APP"
@@ -202,7 +214,7 @@ if [[ "$SIGN_ID" == "-" ]]; then
     echo
     echo "Note: macOS ties the Accessibility permission to the code signature, and an ad-hoc signature changes"
     echo "with every build. After a rebuild, click Grant access in the app's settings: it clears the old entry and"
-    echo "asks again. A certificate named \"$LOCAL_ID\" in your keychain ends that; docs/development.md says how to make one."
+    echo "asks again. Players have to be connected again too. A certificate named \"$LOCAL_ID\" in your keychain ends that; docs/development.md says how to make one."
 else
     echo "Signed:        $SIGN_ID"
 fi

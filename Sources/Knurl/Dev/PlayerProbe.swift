@@ -18,6 +18,9 @@ enum PlayerProbe {
         lines.append(line)
     }
 
+    /// An app that was opened like an app and quits without a word looks to macOS as if it had crashed at the start.
+    private static func checkIn() { NSApplication.shared.setActivationPolicy(.prohibited) }
+
     private static func finish() -> Int32 {
         let folder = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/Knurl", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -34,6 +37,7 @@ enum PlayerProbe {
     }
 
     static func list() -> Int32 {
+        checkIn()
         let pinned = SettingsStore.shared.settings.playbackPlayer
         let scene = Players.look(pinned)
         for player in Players.installed {
@@ -67,6 +71,7 @@ enum PlayerProbe {
     }
 
     static func nudge(_ arguments: [String]) -> Int32 {
+        checkIn()
         let wanted = arguments.joined(separator: " ")
         let named = Players.installed.first { !wanted.isEmpty && name($0).localizedCaseInsensitiveContains(wanted) }
         if !wanted.isEmpty, named == nil {

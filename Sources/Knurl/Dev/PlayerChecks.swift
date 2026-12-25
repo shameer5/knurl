@@ -141,6 +141,17 @@ extension SelfTest {
                   && [errAEEventNotPermitted, errAEEventWouldRequireUserConsent, procNotFound].map { Players.Standing(OSStatus($0)) } == [.refused, .notAsked, .notOpen], "")
         check("no event of a slide may make macOS put a question on the screen", Players.mode & AESendMode(kAEDoNotPromptForUserConsent) != 0, "")
 
+        // The real look around, at the start of every slide: who runs, who is in front, who makes sound.
+        Players.process = real.0
+        var scene = real.1(nil)
+        let before = ProcessInfo.processInfo.systemUptime
+        for _ in 0..<5 { scene = real.1(nil) }
+        let took = (ProcessInfo.processInfo.systemUptime - before) / 5
+        Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
+        check("what there is to choose from is seen without asking any app, and at once",
+              took < 0.1 && scene.running.isSubset(of: Set(Player.all.map(\.id))) && scene.sounding.isSubset(of: scene.running),
+              String(format: "%.0f ms, %d open, %d making sound", took * 1000, scene.running.count, scene.sounding.count))
+
         // A whole slide, from the recognizer's events to the last order.
         var settings = KnurlSettings()
         (settings.showHUD, settings.haptics, settings.bottomEdge) = (false, false, .playback)
