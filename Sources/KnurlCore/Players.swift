@@ -89,10 +89,9 @@ public struct PlayerReading: Equatable, Sendable {
     }
 
     /// Whether a length that the player gives later on is that of another track. The length is all that Knurl knows a
-    /// track by, so the next one passes for the same if it is as long, to the second. No length says nothing.
+    /// track by, so the next one passes for the same if it is as long, to the second. What has no length is another.
     public func isOfAnotherTrack(_ said: Double, mayBeMilliseconds: Bool = false) -> Bool {
-        guard said.isFinite, said > 0 else { return false }
-        return abs(said - length) >= 1 && !(mayBeMilliseconds && abs(said / 1000 - length) < 1)
+        !(said > 0 && (abs(said - length) < 1 || mayBeMilliseconds && abs(said / 1000 - length) < 1))
     }
 
     /// How far past the end a playhead may say it is and still be believed, in seconds.

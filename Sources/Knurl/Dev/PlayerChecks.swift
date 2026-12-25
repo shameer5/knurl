@@ -12,13 +12,23 @@ final class MadeUpPlayer: NSObject {
     private var position = 0.0, length = 0.0, isPlaying = false
     private var error: Int?
     private var delay = 0.0
+    private var before: ((_ code: FourCharCode?) -> Void)?
     private var sent: [NSAppleEventDescriptor] = []
+    private var orders: [(place: Double, at: Double)] = []
 
     /// Every event since the last look, as it arrived.
     var heard: [NSAppleEventDescriptor] {
         lock.withLock {
             defer { sent = [] }
             return sent
+        }
+    }
+
+    /// Every place it was sent to since the last look, and when.
+    var told: [(place: Double, at: Double)] {
+        lock.withLock {
+            defer { orders = [] }
+            return orders
         }
     }
 
@@ -29,6 +39,9 @@ final class MadeUpPlayer: NSObject {
             (self.error, self.delay) = (error, delay)
         }
     }
+
+    /// What happens before an event is answered. It may take its time over that, or have something else play.
+    func beforeEach(_ happens: ((_ code: FourCharCode?) -> Void)?) { lock.withLock { before = happens } }
 
     func listen(_ on: Bool) {
         for id in [kAEGetData, kAESetData] {
@@ -43,15 +56,18 @@ final class MadeUpPlayer: NSObject {
 
     /// Answers in the types that the player's dictionary gives.
     @objc private func hear(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        lock.withLock { before }?(Self.code(of: event))
         lock.lock()
         defer { lock.unlock() }
         if let copy = event.copy() as? NSAppleEventDescriptor { sent.append(copy) }
+        let place = event.paramDescriptor(forKeyword: AEKeyword(keyAEData))?.doubleValue
+        if let place { orders.append((place, ProcessInfo.processInfo.systemUptime)) }
         if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         if let error { return reply.setParam(NSAppleEventDescriptor(int32: Int32(error)), forKeyword: AEKeyword(keyErrorNumber)) }
         func number(_ value: Double, _ property: Player.Property) -> NSAppleEventDescriptor {
             property.kind == .integer ? NSAppleEventDescriptor(int32: Int32(value)) : NSAppleEventDescriptor(double: value)
         }
-        if let value = event.paramDescriptor(forKeyword: AEKeyword(keyAEData)) { return position = value.doubleValue }
+        if let place { return position = place }
         let answer: NSAppleEventDescriptor? = switch Self.code(of: event) {
         case FourCharCode(letters: player.position.code): number(position, player.position)
         case FourCharCode(letters: player.length.code): number(length, player.length)
@@ -242,6 +258,64 @@ extension SelfTest {
         }
         check("under a resting finger a slide ends when the player quits or goes on to the next song, and not when it is silent for a moment",
               wrongly.isEmpty, wrongly.joined(separator: ", "))
+        /// A slide whose first place has reached the player: what the player is told once `happens` has happened and the
+        /// finger has moved on and lifted, and how long that took.
+        func movingOn(after happens: () -> Void) -> (places: [Double], took: Double) {
+            made.play(music, at: 60, of: 180, playing: true)
+            GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2), .slideChanged(.bottom, delta: 0.05, position: 0.25)])
+            Thread.sleep(forTimeInterval: 0.1)
+            _ = made.told
+            happens()
+            let lifted = ProcessInfo.processInfo.systemUptime
+            GestureRouter.shared.handle([.slideChanged(.bottom, delta: 0.05, position: 0.3), .slideEnded(.bottom)])
+            _ = orders()
+            return (made.told.map(\.place), ProcessInfo.processInfo.systemUptime - lifted)
+        }
+        // What comes next may be a radio station, or the player hangs. An order would throw whatever plays once it is heard.
+        let unsure = [("no length", { made.play(music, at: 0.8, of: 0, playing: true) }), ("less than none", { made.play(music, at: 0.8, of: -1, playing: true) }),
+                      ("no answer", { made.play(music, error: errAENoSuchObject) }), ("a player that hangs", { made.play(music, error: errAETimeout, takes: 0.5) })]
+            .map { (what: $0.0, came: movingOn(after: $0.1)) }
+        check("a player is sent nowhere unless it says that it is still at the same track, and is given up after a second",
+              unsure.allSatisfy { $0.came.places.isEmpty && $0.came.took < 1.5 },
+              unsure.map { "\($0.what): \($0.came.places) in \(String(format: "%.1f", $0.came.took)) s" }.joined(separator: "; "))
+        let silent = movingOn {
+            made.play(music, error: errAENoSuchObject)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { made.play(music, at: 63, of: 180, playing: true) }
+        }
+        check("one that says nothing for a moment still gets the last place, once it speaks", silent.places.count == 1 && silent.took > 0.3, "\(silent)")
+        // The player takes its time over every other question about the length. The last order waits for no clock.
+        var questions = 0
+        made.beforeEach { code in
+            guard code == FourCharCode(letters: music.length.code) else { return }
+            questions += 1
+            if questions.isMultiple(of: 2) { Thread.sleep(forTimeInterval: 0.24) }
+        }
+        made.play(music, at: 60, of: 180, playing: true)
+        _ = made.told
+        slide(frames: 180, by: 0.002, pause: 0.008)
+        _ = orders()
+        let times = made.told.map(\.at), gaps = zip(times.dropFirst(), times).map { $0 - $1 }.dropLast()
+        check("between two orders lies the least time the player gets, however long its answers take", gaps.count > 2 && gaps.allSatisfy { $0 > music.interval - 0.01 },
+              gaps.map { String(format: "%.0f ms", $0 * 1000) }.joined(separator: ", "))
+        // Slowly there and back again, so that only the clock has moved the playhead by the time of the second order.
+        var askedAt = 0.0
+        questions = 0
+        made.play(music, at: 60, of: 180, playing: true)
+        made.beforeEach { code in
+            if code == FourCharCode(letters: music.position.code), askedAt == 0 { askedAt = ProcessInfo.processInfo.systemUptime }
+            guard code == FourCharCode(letters: music.length.code) else { return }
+            questions += 1
+            if questions > 2 { Thread.sleep(forTimeInterval: 0.3) }
+        }
+        GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2)])
+        Thread.sleep(forTimeInterval: 0.2)
+        GestureRouter.shared.handle([.slideChanged(.bottom, delta: 0.02, position: 0.22)])
+        Thread.sleep(forTimeInterval: 0.2)
+        GestureRouter.shared.handle([.slideChanged(.bottom, delta: -0.02, position: 0.2), .slideEnded(.bottom)])
+        _ = orders()
+        made.beforeEach(nil)
+        let back = made.told.last.map { $0.place - 60 - ($0.at - askedAt) } ?? 99
+        check("a place is worked out as the order leaves, not before the player has said that it is still there", abs(back) < 0.05, String(format: "%.2f s off", back))
         // Another slide still has the player, and by the time this one gets its turn another app has come to the front.
         made.play(music, at: 60, of: 180, playing: true)
         fronts = []

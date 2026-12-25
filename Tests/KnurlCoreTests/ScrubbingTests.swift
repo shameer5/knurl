@@ -94,8 +94,12 @@ private func reading(_ position: Double, of length: Double, playing: Bool = true
         #expect(!song.isOfAnotherTrack(185, mayBeMilliseconds: true))
         #expect(song.isOfAnotherTrack(95_000, mayBeMilliseconds: true))
         #expect(song.isOfAnotherTrack(240, mayBeMilliseconds: true))
-        // One that does not say in this moment has not said that it is at another.
-        for nothing in [0, -1, .nan, .infinity] as [Double] { #expect(!song.isOfAnotherTrack(nothing)) }
+        // What has no length is not this song: a radio station, or whatever stands between two songs.
+        for nothing in [0, -1, .nan, .infinity] as [Double] {
+            #expect(song.isOfAnotherTrack(nothing))
+            #expect(song.isOfAnotherTrack(nothing, mayBeMilliseconds: true))
+        }
+        #expect(try reading(0.2, of: 0.5).isOfAnotherTrack(0))
     }
 
     @Test func numbersThatDoNotFitTogetherAreRefused() {

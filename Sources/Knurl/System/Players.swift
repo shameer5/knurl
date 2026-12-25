@@ -111,12 +111,24 @@ enum Players {
         }
     }
 
-    /// Whether a player has left the track that it was read in: it has quit, or the track it has now is of another
-    /// length. One that does not say is taken to be where it was. Waits for the player: only on `queue`.
-    static func hasLeft(_ reading: PlayerReading, _ player: Player) -> Bool {
-        guard let pid = process(player) else { return true }
-        guard let length = try? number(send(get(player.length), to: pid, waiting: toAnswer)) else { return false }
-        return reading.isOfAnotherTrack(length, mayBeMilliseconds: player.lengthMayBeMilliseconds)
+    /// What becomes of a player's track in the middle of a slide.
+    enum Track {
+        case same
+        /// It is at another one or at none, has quit, or may not be controlled any more.
+        case gone
+        /// It did not say: it hangs, or is between two tracks.
+        case unsaid
+    }
+
+    /// Whether a player is still at the track that it was read in. Waits for the player: only on `queue`.
+    static func track(of player: Player, readAs reading: PlayerReading) -> Track {
+        guard let pid = process(player) else { return .gone }
+        do {
+            let length = try number(send(get(player.length), to: pid, waiting: toAnswer))
+            return reading.isOfAnotherTrack(length, mayBeMilliseconds: player.lengthMayBeMilliseconds) ? .gone : .same
+        } catch {
+            return error as? Failure == .notAllowed ? .gone : .unsaid
+        }
     }
 
     enum Failure: Error, Equatable {

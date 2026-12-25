@@ -201,19 +201,43 @@ final class GestureRouter {
             let (choice, asOf) = Players.choose(pinned: pinned, front: front)
             guard case let .scrub(player, reading) = choice else { return queue.async { self.giveUp(scrub, choice) } }
             queue.sync { self.found(player, reading, asOf: asOf, for: scrub) }
-            while true {
-                switch queue.sync(execute: { scrub.slide.step(at: ProcessInfo.processInfo.systemUptime) }) {
-                case let .send(place):
-                    // The next song may have come on since: that one is not to be thrown to a place in this one.
-                    guard !Players.hasLeft(reading, player), Players.move(player, to: place) else { return queue.async { self.lost(player, scrub) } }
-                case let .wait(seconds?): _ = scrub.stirred.wait(timeout: .now() + seconds)
-                case .wait(nil):
-                    guard scrub.stirred.wait(timeout: .now() + 0.25) == .timedOut else { continue }
-                    if Players.hasLeft(reading, player) { return queue.async { self.lost(player, scrub) } }
-                    // A track that plays runs on under a finger that rests, and so does what is shown of it.
-                    queue.async { self.show(scrub) }
-                case .over: return
+            self.lead(player, from: reading, along: scrub)
+        }
+    }
+
+    /// Sends the player along until the slide is over. Before every order, and four times a second under a finger that
+    /// rests, the player has to say that it is still at the track it was read in: the next one is not to be thrown to
+    /// a place in this one, nor is whatever plays once a player that hangs hears of it. Runs on the players' queue.
+    private func lead(_ player: Player, from reading: PlayerReading, along scrub: Scrub) {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        /// When it was first asked in vain, if it has not said anything since.
+        var silentSince: Double?
+        while true {
+            // What is due, asked of a copy: the place is worked out, and the time of the order counted, once it leaves.
+            switch queue.sync(execute: { var slide = scrub.slide; return slide.step(at: now()) }) {
+            case .send: break
+            case let .wait(seconds?):
+                _ = scrub.stirred.wait(timeout: .now() + seconds)
+                continue
+            case .wait(nil):
+                guard scrub.stirred.wait(timeout: .now() + 0.25) == .timedOut else { continue }
+            case .over: return
+            }
+            let asked = now()
+            switch Players.track(of: player, readAs: reading) {
+            case .gone: return queue.async { self.lost(player, scrub) }
+            case .unsaid:
+                let since = silentSince ?? asked
+                guard now() - since < ScrubSlide.patience else { return queue.async { self.lost(player, scrub) } }
+                silentSince = since
+                Thread.sleep(forTimeInterval: 0.1)
+            case .same:
+                silentSince = nil
+                if case let .send(place) = queue.sync(execute: { scrub.slide.step(at: now()) }), !Players.move(player, to: place) {
+                    return queue.async { self.lost(player, scrub) }
                 }
+                // A track that plays runs on under a finger that rests, and so does what is shown of it.
+                queue.async { self.show(scrub) }
             }
         }
     }
@@ -293,9 +317,10 @@ final class GestureRouter {
         DispatchQueue.main.async { HUD.shared.note(note, symbol: EdgeTarget.playback.symbol, edge: edge, atLockScreen: isLocked) }
     }
 
-    /// The player quit under the finger, is at another track by now, or was taken away from Knurl in System Settings.
+    /// The player quit under the finger, is at another track by now, was taken away from Knurl in System Settings, or
+    /// has said nothing for a second.
     private func lost(_ player: Player, _ scrub: Scrub) {
-        Log.add(.action, "\(player.id) has quit, is at another track or may not be controlled any more")
+        Log.add(.action, "\(player.id) has quit, is at another track, may not be controlled any more or does not answer")
         guard self.scrub === scrub else { return }
         MultitouchBridge.shared.refusePointerHold()
         endScrub()
