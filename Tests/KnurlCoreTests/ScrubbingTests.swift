@@ -71,6 +71,18 @@ private func reading(_ position: Double, of length: Double, playing: Bool = true
         #expect(PlayerReading(position: 12, length: .infinity, isPlaying: true) == nil)
     }
 
+    /// Eleven days are longer than anything anybody plays. A number that says more is not a length.
+    @Test func aLengthThatNothingHasIsNoLength() {
+        #expect(PlayerReading(position: 0, length: 1_000_000, isPlaying: true)?.length == 1_000_000)
+        #expect(PlayerReading(position: 0, length: 1_000_001, isPlaying: true) == nil)
+        for absurd in [1e19, .greatestFiniteMagnitude] {
+            #expect(PlayerReading(position: 0, length: absurd, isPlaying: true) == nil)
+            #expect(PlayerReading(position: 0, length: absurd, isPlaying: true, mayBeMilliseconds: true) == nil)
+        }
+        // Eleven days in milliseconds, for a player in doubt.
+        #expect(PlayerReading(position: 0, length: 1e9, isPlaying: true, mayBeMilliseconds: true)?.length == 1_000_000)
+    }
+
     /// A playhead a moment past the end is a rounding. One far past it means that the numbers are not what the
     /// table takes them for, and sending the player anywhere on their word would throw the user out of the track.
     @Test func anotherTrackIsToldByItsLength() throws {
@@ -424,6 +436,13 @@ private struct Hand {
         let times: [(Double, String)] = [(0, "0:00"), (9.99, "0:09"), (42, "0:42"), (60, "1:00"), (725, "12:05"),
                                          (3599.9, "59:59"), (3600, "1:00:00"), (5025, "1:23:45"), (36_061, "10:01:01"), (-3, "0:00")]
         for (seconds, text) in times { #expect(Playhead.text(seconds) == text) }
+    }
+
+    /// Whatever it is given. The meter shows it in the app itself, and a number too large would end the app.
+    @Test func noTimeIsTooLongToRead() {
+        for absurd in [1e19, .greatestFiniteMagnitude, .infinity] { #expect(Playhead.text(absurd) == "277:46:40") }
+        #expect(Playhead.text(.nan) == "0:00")
+        #expect(Playhead.text(-.infinity) == "0:00")
     }
 }
 

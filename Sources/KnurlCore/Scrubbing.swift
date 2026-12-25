@@ -100,7 +100,7 @@ public struct Playhead: Equatable, Sendable {
 
     /// 0:42, 12:05, 1:02:03, the way players write it.
     public static func text(_ seconds: Double) -> String {
-        let whole = Int(max(0, seconds))
+        let whole = Int(min(max(0, seconds), PlayerReading.longest))
         let (hours, minutes, rest) = (whole / 3600, whole / 60 % 60, whole % 60)
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
     }

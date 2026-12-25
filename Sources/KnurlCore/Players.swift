@@ -82,7 +82,7 @@ public struct PlayerReading: Equatable, Sendable {
         // thousand would be over in ten seconds, so that is taken for seconds; so is a length that would put the
         // playhead, which is in seconds, past the end.
         if mayBeMilliseconds, length >= 10_000, position <= length / 1000 + Self.rounding { length /= 1000 }
-        guard position <= length + Self.rounding else { return nil }
+        guard length <= Self.longest, position <= length + Self.rounding else { return nil }
         self.position = min(position, length)
         self.length = length
         self.isPlaying = isPlaying
@@ -97,6 +97,8 @@ public struct PlayerReading: Equatable, Sendable {
 
     /// How far past the end a playhead may say it is and still be believed, in seconds.
     private static let rounding = 1.0
+    /// The longest length that is believed, in seconds: eleven days. No measurement, only more than anybody plays.
+    static let longest = 1_000_000.0
 }
 
 /// What came of asking a player where it is.
