@@ -132,6 +132,12 @@ extension SelfTest {
         notices.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
         check("it goes when macOS says that the display went dark, and comes back when macOS says that it is lit", gone && comesIn(panel), "")
 
+        // As the Mac falls asleep and wakes. The finger may have lifted in between, and nobody told Knurl.
+        let wentDark = goes(on: NSWorkspace.screensDidSleepNotification)
+        notices.post(name: NSWorkspace.willSleepNotification, object: nil)
+        notices.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        check("one that was up when the Mac went to sleep does not come back when it wakes", wentDark && staysAway(), "")
+
         dark = true
         unseen(meter)
         let heldBack = goes(panel)

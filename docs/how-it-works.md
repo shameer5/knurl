@@ -101,7 +101,7 @@ The overlay shows there too: the level meter while an edge is slid, and the labe
 
 - It shows only while the Mac is locked, its display is lit and this account is the one on the screen. When the touch that asks for it is the one that lights a dark display, it shows as soon as the display is lit, for what is left of its time.
 - It lets every click through and never takes the keyboard.
-- It goes at once when the Mac is unlocked, when the display goes dark and when another account takes the screen. What is left of it shows on the desktop.
+- It goes at once when the Mac is unlocked, when the display goes dark, when another account takes the screen and when the Mac goes to sleep. What is left of it shows on the desktop. After a sleep nothing of it comes back.
 - If nothing takes it away it goes by itself, five seconds after it was last shown, even if Knurl hangs. So the meter of a finger that lies still on an edge for longer than that is gone until the level changes again.
 - At the middle of the bottom edge macOS draws the account's picture and the password field. A meter or a label that belongs there sits 180 points up, above them.
 

@@ -69,6 +69,8 @@ final class HUD {
         watch(NSWorkspace.sessionDidResignActiveNotification) { $0.leaveLockScreen(because: "another account has the screen") }
         watch(NSWorkspace.screensDidSleepNotification) { $0.displayChanged(toDark: true) }
         watch(NSWorkspace.screensDidWakeNotification) { $0.displayChanged(toDark: false) }
+        // No timer runs while the Mac sleeps, and a finger that lifts is not heard. What was up would be back at the wake.
+        watch(NSWorkspace.willSleepNotification) { $0.leaveLockScreen(because: "the Mac is going to sleep") }
     }
 
     /// `level` nil means the target cannot be controlled right now (no backlight, an HDMI audio output…).
