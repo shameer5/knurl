@@ -139,6 +139,15 @@ extension SelfTest {
         check("macOS says where Knurl stands with a player that runs, and each answer is told apart",
               standing == .allowed && gone == .notOpen
                   && [errAEEventNotPermitted, errAEEventWouldRequireUserConsent, procNotFound].map { Players.Standing(OSStatus($0)) } == [.refused, .notAsked, .notOpen], "")
+        // Every question to macOS can take a twentieth of a second, and somebody has just pressed a button.
+        var looks = 0
+        Players.process = { _ in
+            looks += 1
+            return looks > 2 ? ProcessInfo.processInfo.processIdentifier : nil
+        }
+        Players.waitUntilOpen(music)
+        Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
+        check("Connect waits for a player that is only just opening, and not a moment longer", looks == 3, "\(looks) looks")
         // From an empty list: a player that came to this Mac while Knurl was running has to turn up as well.
         let list = PlayerList([])
         list.refresh()

@@ -232,8 +232,7 @@ enum Players {
     static func connect(_ player: Player, then done: @escaping (Standing) -> Void) {
         func ask() {
             DispatchQueue.global(qos: .userInitiated).async {
-                // An app that has only just been opened may take a moment to be found.
-                for _ in 0..<50 where standing(with: player) == .notOpen { Thread.sleep(forTimeInterval: 0.1) }
+                waitUntilOpen(player)
                 let answer = standing(with: player, asking: true)
                 DispatchQueue.main.async { done(answer) }
             }
@@ -243,6 +242,14 @@ enum Players {
         behind.activates = false
         behind.addsToRecentItems = false
         NSWorkspace.shared.openApplication(at: url, configuration: behind) { _, _ in ask() }
+    }
+
+    /// An app that has only just been opened may take a moment until macOS can say anything about it. Gives up after five seconds.
+    static func waitUntilOpen(_ player: Player) {
+        for _ in 0..<50 {
+            if standing(with: player) != .notOpen { return }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
     }
 }
 
