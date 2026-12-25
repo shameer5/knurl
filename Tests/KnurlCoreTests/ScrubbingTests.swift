@@ -28,6 +28,27 @@ private func reading(_ position: Double, of length: Double, playing: Bool = true
     @Test func nobodyIsToldMoreOftenThanAHandCanUse() {
         for player in Player.all { #expect((0.05...0.5).contains(player.interval)) }
     }
+
+    /// What docs/how-it-works.md says: music four times a second, a picture ten times.
+    @Test func howOftenEachIsTold() {
+        #expect(Player.all.map(\.interval) == [0.25, 0.25, 0.25, 0.1, 0.1])
+    }
+
+    /// The self-test reads the other rows again from the dictionaries of the players on the Mac it runs on, and this
+    /// one from none: VLC 3.0 keeps an older kind. These are the words of its vlc.scriptSuite.
+    @Test func whatVLCIsAskedIsWhatItsSourceSays() throws {
+        let vlc = try player("org.videolan.vlc")
+        #expect([vlc.position, vlc.length, vlc.playing].map(\.code) == ["AACT", "AADU", "AAPL"])
+        #expect([vlc.position, vlc.length, vlc.playing].map(\.kind) == [.integer, .integer, .boolean])
+        #expect([vlc.position, vlc.length, vlc.playing].allSatisfy { $0.owner == .app })
+    }
+
+    @Test func onlySpotifyIsInDoubtAboutItsUnit() {
+        #expect(Player.all.filter(\.lengthMayBeMilliseconds).map(\.id) == ["com.spotify.client"])
+    }
+
+    /// The word of Music, Spotify and TV for playing. Paused is `kPSp`.
+    @Test func theWordForPlaying() { #expect(Player.playingState == "kPSP") }
 }
 
 // MARK: What a player answers
@@ -157,6 +178,16 @@ private func reading(_ position: Double, of length: Double, playing: Bool = true
         #expect(choose(scene, [(spotify, .silent)]).choice == .nothing)
     }
 
+    /// Whoever pinned one wants that one moved, and no other in its place.
+    @Test func aPinnedPlayerWithNothingToScrubGivesWayToNobody() {
+        let scene = scene(pinned: spotify, front: quickTime, running: [music, spotify, quickTime], sounding: [music])
+        for word in [PlayerAnswer.nothingLoaded, .silent, .notAllowed] {
+            let (choice, asked) = choose(scene, [(spotify, word), (music, .reading(playing)), (quickTime, .reading(playing))])
+            #expect(choice == (word == .notAllowed ? .notConnected(spotify) : .nothing))
+            #expect(asked == [spotify])
+        }
+    }
+
     @Test func aPinnedPlayerNobodyKnowsIsLikeNone() {
         let scene = ScrubScene(pinned: "com.example.player", front: nil, running: [music.id], sounding: [music.id])
         #expect(choose(scene, [(music, .reading(playing))]).choice == .scrub(music, playing))
@@ -206,6 +237,13 @@ private func reading(_ position: Double, of length: Double, playing: Bool = true
         let front = scene(front: quickTime, running: [quickTime])
         #expect(choose(front, [(quickTime, .notAllowed)]).choice == .notConnected(quickTime))
         #expect(choose(scene(running: [music]), [(music, .notAllowed)]).choice == .nothing)
+    }
+
+    /// Of two that may not be controlled the one that would have been first is named.
+    @Test func thePlayerThatIsNamedIsTheOneThatWouldHaveMoved() {
+        let both = [(quickTime, PlayerAnswer.notAllowed), (music, .notAllowed), (spotify, .notAllowed)]
+        #expect(choose(scene(front: quickTime, running: [music, quickTime], sounding: [music]), both).choice == .notConnected(quickTime))
+        #expect(choose(scene(running: [music, spotify], sounding: [music, spotify]), both).choice == .notConnected(music))
     }
 
     @Test func aPlayerThatDoesNotRunIsNeverAsked() {
@@ -330,6 +368,18 @@ private struct Hand {
             #expect(slide.step(at: time) == .wait(nil))
         }
         #expect(slide.playhead?.place(at: time) == 60)
+    }
+
+    /// To either side, and all the way: half a millimetre is nothing, and a hair more is a move.
+    @Test func halfAMillimetreIsNoMove() throws {
+        for way in [1.0, -1] {
+            var slide = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
+            slide.answered(try reading(60, of: 180, playing: false), by: Player.all[0], at: 0)
+            _ = slide.moved(by: way * 0.499 / bottom, to: 0.5, at: 1)
+            #expect(slide.playhead?.place(at: 1) == 60)
+            _ = slide.moved(by: way * 0.002 / bottom, to: 0.5, at: 2)
+            #expect(abs((slide.playhead?.place(at: 2) ?? 0) - (60 + way * 0.2505)) < 0.001)
+        }
     }
 
     /// Half a millimetre at a time adds up: a finger that creeps gets there all the same.
@@ -548,6 +598,18 @@ private struct Hand {
         #expect(resting.playhead != nil)
     }
 
+    /// How-it-works says a second.
+    @Test func theAnswerCountsForASecond() throws {
+        let music = try player("com.apple.Music"), song = try reading(60, of: 180)
+        for (answered, counts) in [(1.199, true), (1.201, false)] {
+            var flick = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
+            nudge(&flick, at: 0.1)
+            flick.lifted(at: 0.2)
+            flick.answered(song, by: music, at: answered)
+            #expect((flick.playhead != nil) == counts)
+        }
+    }
+
     /// The player was read in time and then took a while to say that it is still at the same track.
     @Test func aFlickThatHasMovedNothingWithinASecondMovesNothing() throws {
         let music = try player("com.apple.Music"), song = try reading(60, of: 180, playing: false)
@@ -625,6 +687,16 @@ private struct Hand {
             if let tick = slide.moved(by: 1 / bottom, to: 0.5, at: Double(step) * 0.05) { ticks.append(tick) }
         }
         #expect(ticks == Array(repeating: .detent, count: 9) + [.limit])
+    }
+
+    /// A third of the way into a track, the ticks for the first three tenths have not been earned.
+    @Test func aSlideThatBeginsInTheMiddleDoesNotTickForWhereItBegins() throws {
+        var slide = try slide(from: 62)
+        #expect(slide.moved(by: 1 / bottom, to: 0.5, at: 1) == nil)
+        var early = ScrubSlide(edgeMM: bottom, mode: .relative, sensitivity: 1, at: 0)
+        _ = early.moved(by: 1 / bottom, to: 0.5, at: 1)
+        early.answered(try reading(62, of: 180, playing: false), by: try player("com.apple.Music"), at: 2)
+        #expect(early.moved(by: 1 / bottom, to: 0.5, at: 3) == nil)
     }
 
     @Test func pushingPastAnEndStretchesAndComingBackDoesNot() throws {
