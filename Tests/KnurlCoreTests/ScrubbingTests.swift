@@ -327,6 +327,18 @@ private struct Hand {
         #expect(abs(last - 200) < 1)
         #expect(abs(speed.moved(to: along - 12, at: time + 0.06) - 200) < 1) // backwards is as fast
     }
+
+    /// Frames come unevenly, and a finger's reading jumps about. One frame alone would say 100 and 300 in turn.
+    @Test func speedIsTakenOverSeveralFrames() {
+        var speed = SlideSpeed(at: 0)
+        var time = 0.0, along = 0.0
+        for frame in 1...40 {
+            time += 0.01
+            along += frame.isMultiple(of: 2) ? 3 : 1
+            let read = speed.moved(to: along, at: time)
+            if frame > 10 { #expect(abs(read - 200) < 25) }
+        }
+    }
 }
 
 // MARK: The playhead
@@ -356,6 +368,10 @@ private struct Hand {
         #expect(vlc.move(by: -8, at: 100) == -4)
         #expect(vlc.place(at: 100) == 1)
         #expect(vlc.share(at: 100) == 0)
+        // Nor does a slide back move one forward that is still nearer the start than that.
+        var fresh = try playhead(0, of: 180, playing: false, earliest: 1)
+        #expect(fresh.move(by: -3, at: 100) == -3)
+        #expect(fresh.place(at: 100) == 0)
     }
 
     /// At the very end a player goes on to the next track, and there is no sliding back from there.
@@ -487,6 +503,21 @@ private struct Hand {
         #expect(slide.playhead?.place(at: 8) == 180)
         slide.lifted()
         #expect(slide.step(at: 8.1) == .over)
+    }
+
+    @Test func aPlaceThatWaitedUntilTheTrackRanOutIsNotSent() throws {
+        var slide = try slide(from: 170, playing: true)
+        nudge(&slide, at: 5)
+        #expect(slide.step(at: 6.9) == .send(178 + 1.9))
+        nudge(&slide, at: 6.95)
+        #expect(slide.step(at: 6.95) != .wait(nil))
+        #expect(slide.step(at: 7.2) == .wait(nil)) // it ended at 7
+    }
+
+    @Test func aPlayerThatTakesNoOrderToGoToTheStartIsSentNextToIt() throws {
+        var slide = try slide("org.videolan.vlc", from: 5)
+        for step in 1...5 { _ = slide.moved(by: -10 / bottom, to: 0, at: Double(step)) }
+        #expect(slide.step(at: 6) == .send(1))
     }
 
     @Test func itTicksAtEveryTenthAndAtTheEnds() throws {

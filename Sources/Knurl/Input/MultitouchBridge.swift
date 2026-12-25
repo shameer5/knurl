@@ -100,6 +100,7 @@ final class MultitouchBridge {
     private var settings = KnurlSettings()
     private var feedEnabled = false
     private var holdRefused = false
+    private var slidePad = PadGeometry.fallback
     private var frameCount = 0
     private var malformedFrames = 0
     private var lastFrameTime: Double?
@@ -226,6 +227,9 @@ final class MultitouchBridge {
         lock.withLock { holdRefused = true }
     }
 
+    /// Geometry of the trackpad that the last slide began on.
+    var slideGeometry: PadGeometry { lock.withLock { slidePad } }
+
     func setFeedEnabled(_ enabled: Bool) {
         lock.withLock { feedEnabled = enabled }
     }
@@ -314,7 +318,7 @@ final class MultitouchBridge {
             let events = pad.engine.process(contacts, time: now)
             began = events.contains { if case .slideBegan = $0 { true } else { false } }
             // Cleared before the router hears of the slide, so its refusal cannot be wiped out afterwards.
-            if began { lock.withLock { holdRefused = false } }
+            if began { lock.withLock { (holdRefused, slidePad) = (false, pad.geometry) } }
             return events
         }
 

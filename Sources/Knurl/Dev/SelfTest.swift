@@ -555,6 +555,7 @@ enum SelfTest {
             iconChecks(check)
             cornerLightChecks(check)
             updateChecks(check)
+            playerChecks(check)
             // One Knurl at a time: which running apps a newly opened copy asks to quit.
             let running: [(id: String?, pid: pid_t)] = [("com.shameer.knurl", 10), ("com.shameer.knurl.dev", 11), ("com.apple.finder", 12),
                                                         (nil, 13), ("com.shameer.knurl.dev", 14)]

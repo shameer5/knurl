@@ -11,6 +11,8 @@ case "--selftest": exit(SelfTest.run())
 case "--replay": exit(TouchRecorder.replay(Array(arguments.dropFirst())))
 case "--listen": exit(TouchRecorder.listen(Array(arguments.dropFirst())))
 case "--motion": exit(MotionProbe.run(Array(arguments.dropFirst())))
+case "--players": exit(PlayerProbe.list())
+case "--nudge": exit(PlayerProbe.nudge(Array(arguments.dropFirst())))
 case "--glossary":
     print(Glossary.markdown)
     exit(0)

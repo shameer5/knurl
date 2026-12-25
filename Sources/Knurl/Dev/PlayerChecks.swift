@@ -1,0 +1,235 @@
+#if DEBUG
+import AppKit
+import Combine
+import KnurlCore
+
+/// A player that does not exist. It lives in the self-test's own process and answers what Knurl sends there:
+/// macOS hands an event that a process sends to itself straight over, so no other app hears of it, nobody is
+/// asked for a permission, and the code that sends is the real one.
+final class MadeUpPlayer: NSObject {
+    private let lock = NSLock()
+    private var player = Player.all[0]
+    private var position = 0.0, length = 0.0, isPlaying = false
+    private var error: Int?
+    private var delay = 0.0
+    private var sent: [NSAppleEventDescriptor] = []
+
+    /// Every event since the last look, as it arrived.
+    var heard: [NSAppleEventDescriptor] {
+        lock.withLock {
+            defer { sent = [] }
+            return sent
+        }
+    }
+
+    /// `error` is what it answers every event with, for one that has nothing loaded or will not be controlled.
+    func play(_ player: Player, at position: Double = 0, of length: Double = 0, playing: Bool = false, error: Int? = nil, takes delay: Double = 0) {
+        lock.withLock {
+            (self.player, self.position, self.length, isPlaying) = (player, position, length, playing)
+            (self.error, self.delay) = (error, delay)
+        }
+    }
+
+    func listen(_ on: Bool) {
+        for id in [kAEGetData, kAESetData] {
+            let manager = NSAppleEventManager.shared()
+            if on {
+                manager.setEventHandler(self, andSelector: #selector(hear), forEventClass: AEEventClass(kAECoreSuite), andEventID: AEEventID(id))
+            } else {
+                manager.removeEventHandler(forEventClass: AEEventClass(kAECoreSuite), andEventID: AEEventID(id))
+            }
+        }
+    }
+
+    /// Answers in the types that the player's dictionary gives.
+    @objc private func hear(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let copy = event.copy() as? NSAppleEventDescriptor { sent.append(copy) }
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        if let error { return reply.setParam(NSAppleEventDescriptor(int32: Int32(error)), forKeyword: AEKeyword(keyErrorNumber)) }
+        func number(_ value: Double, _ property: Player.Property) -> NSAppleEventDescriptor {
+            property.kind == .integer ? NSAppleEventDescriptor(int32: Int32(value)) : NSAppleEventDescriptor(double: value)
+        }
+        if let value = event.paramDescriptor(forKeyword: AEKeyword(keyAEData)) { return position = value.doubleValue }
+        let answer: NSAppleEventDescriptor? = switch Self.code(of: event) {
+        case FourCharCode(letters: player.position.code): number(position, player.position)
+        case FourCharCode(letters: player.length.code): number(length, player.length)
+        case FourCharCode(letters: player.playing.code): player.playing.kind == .state
+            ? NSAppleEventDescriptor(enumCode: FourCharCode(letters: isPlaying ? Player.playingState : "kPSp")) : NSAppleEventDescriptor(boolean: isPlaying)
+        default: nil
+        }
+        if let answer { reply.setParam(answer, forKeyword: AEKeyword(keyDirectObject)) }
+    }
+
+    /// The property an event is about.
+    static func code(of event: NSAppleEventDescriptor) -> FourCharCode? {
+        event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
+    }
+}
+
+extension SelfTest {
+    /// The playback position, without a player: no event leaves this process.
+    static func playerChecks(_ check: (String, Bool, String) -> Void) {
+        let made = MadeUpPlayer()
+        let real = (Players.process, Players.look)
+        Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
+        made.listen(true)
+        defer {
+            made.listen(false)
+            (Players.process, Players.look) = real
+        }
+        let music = Player.all[0]
+
+        // AppleScript is the witness for what the events look like. It is given each property by its code and told
+        // to ask this very process, which is what it does with the same words for a player.
+        var odd: [String] = []
+        for player in Player.all {
+            for property in [player.position, player.length, player.playing] {
+                let name = "«property \(property.code)»" + (property.owner == .currentTrack ? " of «property pTrk»" : property.owner == .frontDocument ? " of «class docu» 1" : "")
+                var pairs = [("get \(name)", Players.get(property))]
+                if property == player.position {
+                    pairs.append(("set \(name) to \(property.kind == .integer ? "42" : "42.5")", Players.set(property, to: property.kind == .integer ? 42.4 : 42.5)))
+                }
+                for (words, mine) in pairs {
+                    var error: NSDictionary?
+                    NSAppleScript(source: "tell current application to \(words)")?.executeAndReturnError(&error)
+                    guard let theirs = made.heard.last, error == nil, same(mine, theirs) else { odd.append("\(player.id): \(words)"); continue }
+                }
+            }
+        }
+        check("each player is asked and told with the events AppleScript itself would send", odd.isEmpty, odd.joined(separator: ", "))
+
+        // The table against the players' own dictionaries, which fails on the day one of them is changed.
+        var wrong: [String] = [], read: [String] = []
+        for player in Player.all {
+            guard let faults = faults(of: player) else { continue }
+            read.append(Apps.name(of: player.id) ?? player.id)
+            wrong += faults.map { "\(player.id): \($0)" }
+        }
+        if read.isEmpty { print("SKIP  the players' dictionaries: no player with one on this Mac") } else {
+            check("the dictionaries of \(read.joined(separator: ", ")) have every property as the table says", wrong.isEmpty, wrong.joined(separator: ", "))
+        }
+
+        // A player read and sent on, in the types of each.
+        var misread: [String] = []
+        for player in Player.all {
+            let whole = player.position.kind == .integer
+            for playing in [true, false] {
+                made.play(player, at: 42.5, of: 185, playing: playing)
+                let expected = PlayerReading(position: whole ? 42 : 42.5, length: 185, isPlaying: playing)
+                if Players.ask(player).answer != expected.map(PlayerAnswer.reading) { misread.append(player.id) }
+            }
+            if !Players.move(player, to: 61.7) || Players.ask(player).answer != PlayerReading(position: whole ? 62 : 61.7, length: 185, isPlaying: false).map(PlayerAnswer.reading) {
+                misread.append(player.id + " when moved")
+            }
+        }
+        made.play(Player.all[1], at: 42.5, of: 185_040, playing: true)
+        if Players.ask(Player.all[1]).answer != PlayerReading(position: 42.5, length: 185.04, isPlaying: true).map(PlayerAnswer.reading) { misread.append("milliseconds") }
+        check("a made-up player is read and moved in the types of each real one", misread.isEmpty, misread.joined(separator: ", "))
+        made.play(music, error: errAENoSuchObject)
+        let empty = Players.ask(music).answer
+        made.play(music, error: errAEEventWouldRequireUserConsent)
+        let barred = Players.ask(music).answer
+        check("one with nothing loaded says so, and one that was never connected is told apart from it", empty == .nothingLoaded && barred == .notAllowed, "")
+        let standing = Players.standing(with: music)
+        Players.process = { _ in nil }
+        let gone = Players.standing(with: music)
+        Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
+        check("macOS says where Knurl stands with a player that runs, and each answer is told apart",
+              standing == .allowed && gone == .notOpen
+                  && [errAEEventNotPermitted, errAEEventWouldRequireUserConsent, procNotFound].map { Players.Standing(OSStatus($0)) } == [.refused, .notAsked, .notOpen], "")
+        check("no event of a slide may make macOS put a question on the screen", Players.mode & AESendMode(kAEDoNotPromptForUserConsent) != 0, "")
+
+        // A whole slide, from the recognizer's events to the last order.
+        var settings = KnurlSettings()
+        (settings.showHUD, settings.haptics, settings.bottomEdge) = (false, false, .playback)
+        GestureRouter.shared.apply(settings)
+        Players.look = { _ in ScrubScene(front: nil, running: [music.id], sounding: [music.id]) }
+        var shown: [Double] = []
+        let watching = TouchFeed.shared.$slide.sink { if let level = $0?.level { shown.append(level) } }
+        defer { watching.cancel() }
+        func orders() -> [Double] {
+            GestureRouter.shared.flush()
+            Players.queue.sync {}
+            GestureRouter.shared.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            return made.heard.compactMap { $0.paramDescriptor(forKeyword: AEKeyword(keyAEData))?.doubleValue }
+        }
+        func slide(frames: Int, by share: Double, pause: Double) {
+            GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2)])
+            for frame in 1...frames {
+                Thread.sleep(forTimeInterval: pause)
+                GestureRouter.shared.handle([.slideChanged(.bottom, delta: share, position: 0.2 + share * Double(frame))])
+            }
+            GestureRouter.shared.handle([.slideEnded(.bottom)])
+        }
+        _ = made.heard
+        made.play(music, at: 60, of: 180, playing: true, takes: 0.02)
+        slide(frames: 80, by: 0.004, pause: 0.008)
+        let told = orders()
+        // The meter shows a share of what a slide can reach, which ends two seconds short of this track's end.
+        let last = (shown.last ?? 0) * 178
+        check("a slide moves the player along with the finger, a few times a second, and leaves it where the overlay ended",
+              (2...5).contains(told.count) && told == told.sorted() && abs((told.last ?? 0) - last) < 0.2 && last > 65,
+              told.map { String(format: "%.1f", $0) }.joined(separator: ", ") + String(format: " s; the overlay ended at %.1f s", last))
+        made.play(music, at: 60, of: 180, playing: true, takes: 0.05)
+        slide(frames: 3, by: 0.1, pause: 0)
+        check("a flick that is over before the player has answered arrives all the same, once", orders().count == 1, "")
+        shown = []
+        made.play(music, at: 60, of: 180)
+        slide(frames: 10, by: 0.01, pause: 0.002)
+        check("a paused player behind another app is left alone, and the slide after it still gets its turn", orders().isEmpty && shown.isEmpty, "")
+        made.play(music, at: 60, of: 180, error: errAEEventNotPermitted)
+        slide(frames: 10, by: 0.01, pause: 0.002)
+        check("nothing is sent to a player that Knurl may not control", orders().isEmpty && shown.isEmpty, "")
+        GestureRouter.shared.apply(KnurlSettings())
+    }
+
+    /// Whether two events ask the same thing of the same property. Who sends them and to whom is not compared.
+    private static func same(_ mine: NSAppleEventDescriptor, _ theirs: NSAppleEventDescriptor) -> Bool {
+        func alike(_ a: NSAppleEventDescriptor?, _ b: NSAppleEventDescriptor?) -> Bool {
+            guard let a, let b else { return a == nil && b == nil }
+            guard a.descriptorType == b.descriptorType, a.numberOfItems == b.numberOfItems else { return false }
+            guard a.isRecordDescriptor, a.numberOfItems > 0 else { return a.data == b.data }
+            return (1...a.numberOfItems).allSatisfy { alike(a.atIndex($0), b.forKeyword(a.keywordForDescriptor(at: $0))) }
+        }
+        return mine.eventClass == theirs.eventClass && mine.eventID == theirs.eventID
+            && [keyDirectObject, keyAEData].allSatisfy { alike(mine.paramDescriptor(forKeyword: AEKeyword($0)), theirs.paramDescriptor(forKeyword: AEKeyword($0))) }
+    }
+
+    /// Where a row of the table differs from the dictionary inside the player itself. nil when the player is not on
+    /// this Mac or keeps its dictionary in another form.
+    private static func faults(of player: Player) -> [String]? {
+        guard let app = Apps.url(of: player.id).flatMap(Bundle.init(url:)),
+              let name = app.object(forInfoDictionaryKey: "OSAScriptingDefinition") as? String,
+              let file = app.url(forResource: name, withExtension: nil),
+              let dictionary = try? XMLDocument(contentsOf: file, options: .nodeLoadExternalEntitiesNever) else { return nil }
+        func find(_ path: String) -> [XMLElement] { ((try? dictionary.nodes(forXPath: path)) ?? []).compactMap { $0 as? XMLElement } }
+        func text(_ element: XMLElement, _ name: String) -> String? { element.attribute(forName: name)?.stringValue }
+        let application = "(//class[@code='capp'] | //class-extension[@extends='application'])"
+        var faults: [String] = []
+        for property in [player.position, player.length, player.playing] {
+            let owner = switch property.owner {
+            case .app: application
+            case .currentTrack: "//class[@name='track']"
+            case .frontDocument: "(//class[@code='docu'] | //class-extension[@extends='document'])"
+            }
+            if property.owner == .currentTrack, find(application + "/property[@code='pTrk'][@type='track']").isEmpty { faults.append("no current track") }
+            guard let found = find(owner + "/property[@code='\(property.code)']").first, let type = text(found, "type") else {
+                faults.append("no \(property.code)")
+                continue
+            }
+            let fits = switch property.kind {
+            case .real: type == "real"
+            case .integer: type == "integer"
+            case .boolean: type == "boolean"
+            case .state: !find("//enumeration[@name='\(type)']/enumerator[@code='\(Player.playingState)'][@name='playing']").isEmpty
+            }
+            if !fits { faults.append("\(property.code) is \(type)") }
+            if property == player.position, ![nil, "rw"].contains(text(found, "access")) { faults.append("\(property.code) cannot be set") }
+        }
+        return faults
+    }
+}
+#endif

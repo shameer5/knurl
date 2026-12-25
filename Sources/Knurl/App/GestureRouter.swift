@@ -1,7 +1,7 @@
 import AppKit
 import KnurlCore
 
-/// Turns engine events into effects: system levels, corner actions, haptics, and the HUD.
+/// Turns engine events into effects: system levels, a player's playhead, corner actions, haptics, and the HUD.
 final class GestureRouter {
     static let shared = GestureRouter()
 
@@ -16,17 +16,39 @@ final class GestureRouter {
         var ticks: TickGate
     }
 
+    /// A slide along an edge set to the playback position, until its last place has reached the player. Everything
+    /// in it belongs to `queue`, except the semaphore, which tells whoever talks to the player that the finger stirred.
+    private final class Scrub {
+        let edge: PadEdge
+        var slide: ScrubSlide
+        let stirred = DispatchSemaphore(value: 0)
+
+        init(edge: PadEdge, slide: ScrubSlide) {
+            self.edge = edge
+            self.slide = slide
+        }
+    }
+
     private let queue = DispatchQueue(label: "knurl.router", qos: .userInteractive)
 
     // Touch frames arrive faster than system writes are worth making, so slide deltas pile up here
     // and one drain applies their sum.
     private let lock = NSLock()
-    private var pending: [PadEdge: (delta: Double, position: Double)] = [:]
+    private var pending: [PadEdge: (delta: Double, position: Double, time: Double)] = [:]
     private var drainScheduled = false
 
     // Only touched on `queue`.
     private var settings = KnurlSettings()
     private var active: ActiveSlide?
+    /// The one under the finger. Whatever takes its place or clears it has lifted that finger: the players' queue
+    /// waits for each slide to be over, and one that never was would keep every later one from starting.
+    private var scrub: Scrub? {
+        didSet {
+            guard let oldValue, oldValue !== scrub else { return }
+            oldValue.slide.lifted()
+            oldValue.stirred.signal()
+        }
+    }
     private var repeats = RepeatGuard()
 
     func apply(_ settings: KnurlSettings) {
@@ -39,16 +61,17 @@ final class GestureRouter {
 
     /// Safe from any thread.
     func handle(_ events: [EngineEvent]) {
+        let time = ProcessInfo.processInfo.systemUptime
         for event in events {
             if case let .slideChanged(edge, delta, position) = event {
                 lock.lock()
-                pending[edge] = ((pending[edge]?.delta ?? 0) + delta, position)
+                pending[edge] = ((pending[edge]?.delta ?? 0) + delta, position, time)
                 let schedule = !drainScheduled
                 drainScheduled = true
                 lock.unlock()
                 if schedule { queue.async { self.drain() } }
             } else {
-                queue.async { self.process(event) }
+                queue.async { self.process(event, at: time) }
             }
         }
     }
@@ -64,13 +87,14 @@ final class GestureRouter {
         queue.sync {}
     }
 
-    private func process(_ event: EngineEvent) {
+    private func process(_ event: EngineEvent, at time: Double) {
         switch event {
         case let .slideBegan(edge, _):
-            beginSlide(on: edge)
+            beginSlide(on: edge, at: time)
         case let .slideEnded(edge):
             // With two trackpads, the end of a slide on the other one is not the end of this one.
             if active?.edge == edge { endSlide() }
+            if scrub?.edge == edge { endScrub() }
         case let .cornerTriggered(corner):
             // Ahead of the action, which may take a moment.
             DispatchQueue.main.async { TouchFeed.shared.fire(corner) }
@@ -81,12 +105,13 @@ final class GestureRouter {
         DispatchQueue.main.async { TouchFeed.shared.events.send(event) }
     }
 
-    private func beginSlide(on edge: PadEdge) {
+    private func beginSlide(on edge: PadEdge, at time: Double) {
         let target = settings[edge]
         guard settings.enabled, target != .off else {
             MultitouchBridge.shared.refusePointerHold()
             return
         }
+        if target == .playback { return beginScrub(on: edge, at: time) }
         let level = SystemLevels.get(target)
         let muted = target == .volume && Audio.isMuted == true
         active = ActiveSlide(edge: edge, target: target, level: level ?? 0, written: level ?? 0,
@@ -106,7 +131,8 @@ final class GestureRouter {
         pending = [:]
         drainScheduled = false
         lock.unlock()
-        guard var slide = active, slide.available, let (delta, position) = moved[slide.edge] else { return }
+        if let scrub, let move = moved[scrub.edge] { return follow(scrub, by: move.delta, to: move.position, at: move.time) }
+        guard var slide = active, slide.available, let (delta, position, _) = moved[slide.edge] else { return }
 
         let previous = slide.level
         switch settings.slideMode {
@@ -157,6 +183,105 @@ final class GestureRouter {
             TouchFeed.shared.slide = nil
         }
     }
+
+    // MARK: The playback position
+
+    /// The players' queue does the waiting. It asks a player where it is, then sends it along until the finger has
+    /// lifted and the last place has arrived. The next slide has its turn after that, and starts from there.
+    private func beginScrub(on edge: PadEdge, at time: Double) {
+        let pad = MultitouchBridge.shared.slideGeometry
+        let usable = (edge.isVertical ? pad.heightMM : pad.widthMM) * EngineConfig().usableSpan
+        let scrub = Scrub(edge: edge, slide: ScrubSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time))
+        self.scrub = scrub
+        let pinned = settings.playbackPlayer
+        Players.queue.async { [queue] in
+            let (choice, asOf) = Players.choose(pinned: pinned)
+            guard case let .scrub(player, reading) = choice else { return queue.async { self.giveUp(scrub, choice) } }
+            queue.sync { self.found(player, reading, asOf: asOf, for: scrub) }
+            while true {
+                switch queue.sync(execute: { scrub.slide.step(at: ProcessInfo.processInfo.systemUptime) }) {
+                case let .send(place):
+                    guard Players.move(player, to: place) else { return queue.async { self.lost(player, scrub) } }
+                case let .wait(seconds?): _ = scrub.stirred.wait(timeout: .now() + seconds)
+                case .wait(nil): scrub.stirred.wait()
+                case .over: return
+                }
+            }
+        }
+    }
+
+    private func found(_ player: Player, _ reading: PlayerReading, asOf time: Double, for scrub: Scrub) {
+        scrub.slide.answered(reading, by: player, at: time)
+        Log.add(.action, "\(scrub.edge.title) slide → playback position of \(player.id), "
+            + "\(Playhead.text(reading.position)) of \(Playhead.text(reading.length)), \(reading.isPlaying ? "playing" : "paused")")
+        show(scrub, beginning: true)
+        // A quick flick can be over before the player has answered. It counts in full, and is shown for as long as any other.
+        if self.scrub === scrub { Haptics.tick(.begin) } else { DispatchQueue.main.async { HUD.shared.endMeter() } }
+    }
+
+    private func follow(_ scrub: Scrub, by delta: Double, to position: Double, at time: Double) {
+        switch scrub.slide.moved(by: delta, to: position, at: time) {
+        case .limit: Haptics.tick(.limit)
+        case .detent: Haptics.tick(.detent)
+        case nil: break
+        }
+        scrub.stirred.signal()
+        show(scrub)
+    }
+
+    private func show(_ scrub: Scrub, beginning: Bool = false) {
+        guard let playhead = scrub.slide.playhead else { return }
+        let edge = scrub.edge, overshoot = scrub.slide.overshoot, showHUD = settings.showHUD, isHeld = self.scrub === scrub
+        DispatchQueue.main.async {
+            if showHUD, beginning { HUD.shared.beginScrub(edge: edge) }
+            if showHUD { HUD.shared.updateScrub(playhead: playhead, overshoot: overshoot) }
+            if isHeld {
+                TouchFeed.shared.slide = .init(edge: edge, target: .playback, level: playhead.share(at: ProcessInfo.processInfo.systemUptime))
+            }
+        }
+    }
+
+    private func endScrub() {
+        guard let ended = scrub else { return }
+        scrub = nil
+        Log.add(.action, "\(ended.edge.title) slide ended" + (ended.slide.playhead.map {
+            " at \(Playhead.text($0.place(at: ProcessInfo.processInfo.systemUptime)))"
+        } ?? ""))
+        DispatchQueue.main.async {
+            HUD.shared.endMeter()
+            TouchFeed.shared.slide = nil
+        }
+    }
+
+    /// There is no player to move, and the overlay says why.
+    private func giveUp(_ scrub: Scrub, _ why: ScrubChoice) {
+        func name(_ player: Player) -> String { Apps.name(of: player.id) ?? player.id }
+        let edge = scrub.edge
+        // Which players somebody has is nothing for a lock screen to say.
+        let isLocked = Session.isLocked
+        let note = switch why {
+        case let .notOpen(player) where !isLocked: "\(name(player)) is not open"
+        case let .notConnected(player) where !isLocked: "Connect \(name(player)) in Settings"
+        default: "Nothing to scrub"
+        }
+        Log.add(.action, "\(edge.title) slide → playback position: \(note)")
+        if self.scrub === scrub {
+            MultitouchBridge.shared.refusePointerHold()
+            self.scrub = nil
+        }
+        guard settings.showHUD else { return }
+        DispatchQueue.main.async { HUD.shared.note(note, symbol: EdgeTarget.playback.symbol, edge: edge) }
+    }
+
+    /// The player quit under the finger, closed the track, or was taken away from Knurl in System Settings.
+    private func lost(_ player: Player, _ scrub: Scrub) {
+        Log.add(.action, "\(player.id) can no longer be reached")
+        guard self.scrub === scrub else { return }
+        MultitouchBridge.shared.refusePointerHold()
+        endScrub()
+    }
+
+    // MARK: Corners and taps on the case
 
     /// Two or three taps on the case beside the trackpad, from the first knock to the last.
     func palmTapped(_ count: PalmCount, over span: ClosedRange<Double>) {

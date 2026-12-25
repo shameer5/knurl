@@ -8,6 +8,8 @@ final class HUDModel: ObservableObject {
         case meter(target: EdgeTarget, edge: PadEdge)
         /// `corner` nil is the middle of the bottom edge.
         case toast(corner: PadCorner?, symbol: String, label: String)
+        /// A few words where the meter would have been: why a slide moves nothing.
+        case note(edge: PadEdge, symbol: String, label: String)
     }
 
     @Published var content: Content?
@@ -21,6 +23,8 @@ final class HUDModel: ObservableObject {
     @Published var overshoot = 0.0
     @Published var muted = false
     @Published var available = true
+    /// For a meter of the playback position. The track runs on while it is shown, so the meter reads the clock itself.
+    @Published var playhead: Playhead?
     /// Menu bar and Dock, so the HUD never sits under them.
     @Published var insets = EdgeInsets()
 }
@@ -95,6 +99,21 @@ final class HUD {
         model.overshoot = overshoot
         model.muted = muted
         placeAgainAtLockScreen()
+    }
+
+    func beginScrub(edge: PadEdge) {
+        beginMeter(target: .playback, edge: edge, level: 0, muted: false)
+    }
+
+    func updateScrub(playhead: Playhead, overshoot: Double) {
+        model.playhead = playhead
+        model.overshoot = overshoot
+    }
+
+    func note(_ label: String, symbol: String, edge: PadEdge) {
+        placeOnPointerScreen()
+        present(.note(edge: edge, symbol: symbol, label: label))
+        hide(after: 1.2)
     }
 
     func endMeter() {
@@ -331,7 +350,7 @@ struct HUDRootView: View {
                     case let .meter(target, edge):
                         MeterView(target: target, vertical: edge.isVertical, level: model.level,
                                   overshoot: model.overshoot, muted: model.muted, available: model.available)
-                    case let .toast(_, symbol, label):
+                    case let .toast(_, symbol, label), let .note(_, symbol, label):
                         ToastView(symbol: symbol, label: label)
                     }
                 }
@@ -347,7 +366,7 @@ struct HUDRootView: View {
 
     private var alignment: Alignment {
         switch model.content {
-        case let .meter(_, edge):
+        case let .meter(_, edge), let .note(edge, _, _):
             switch edge {
             case .left: .leading
             case .right: .trailing
@@ -372,7 +391,7 @@ struct HUDRootView: View {
         let travel: CGFloat = 22
         let offset: CGSize
         switch content {
-        case let .meter(_, edge):
+        case let .meter(_, edge), let .note(edge, _, _):
             switch edge {
             case .left: offset = CGSize(width: -travel, height: 0)
             case .right: offset = CGSize(width: travel, height: 0)
