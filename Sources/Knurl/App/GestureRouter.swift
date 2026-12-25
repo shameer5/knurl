@@ -21,13 +21,16 @@ final class GestureRouter {
     private final class Scrub {
         let edge: PadEdge
         var slide: ScrubSlide
+        /// The same finger, for an app in front that is moved with its own keys.
+        var jog: JogSlide
         let stirred = DispatchSemaphore(value: 0)
         /// Whether the overlay has shown this one.
         var isShown = false
 
-        init(edge: PadEdge, slide: ScrubSlide) {
+        init(edge: PadEdge, slide: ScrubSlide, jog: JogSlide) {
             self.edge = edge
             self.slide = slide
+            self.jog = jog
         }
     }
 
@@ -47,7 +50,9 @@ final class GestureRouter {
     private var scrub: Scrub? {
         didSet {
             guard let oldValue, oldValue !== scrub else { return }
-            oldValue.slide.lifted(at: ProcessInfo.processInfo.systemUptime)
+            let now = ProcessInfo.processInfo.systemUptime
+            oldValue.slide.lifted(at: now)
+            oldValue.jog.lifted(at: now)
             oldValue.stirred.signal()
         }
     }
@@ -194,13 +199,15 @@ final class GestureRouter {
     private func beginScrub(on edge: PadEdge, at time: Double) {
         let pad = MultitouchBridge.shared.slideGeometry
         let usable = (edge.isVertical ? pad.heightMM : pad.widthMM) * EngineConfig().usableSpan
-        let scrub = Scrub(edge: edge, slide: ScrubSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time))
+        let scrub = Scrub(edge: edge, slide: ScrubSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time),
+                          jog: JogSlide(edgeMM: usable, sensitivity: settings.sensitivity))
         active = nil
         self.scrub = scrub
         // The app in front as the slide begins. By the time a slow player lets this slide have its turn it may be another.
-        let pinned = settings.playbackPlayer, front = Players.front()
+        let pinned = settings.playbackPlayer, front = Players.front(), pressable = settings.seekKeyApps
         Players.queue.async { [queue] in
-            let (choice, asOf) = Players.choose(pinned: pinned, front: front)
+            let (choice, asOf) = Players.choose(pinned: pinned, front: front, pressable: pressable)
+            if case let .press(keys) = choice { return self.jog(scrub, with: keys) }
             guard case let .scrub(player, reading) = choice else { return queue.async { self.giveUp(scrub, choice) } }
             queue.sync { self.found(player, reading, asOf: asOf, for: scrub) }
             self.lead(player, from: reading, along: scrub)
@@ -272,7 +279,49 @@ final class GestureRouter {
         show(scrub, beginning: true)
     }
 
+    /// The app in front takes seek keys. It is looked at afresh for every single one, and once as the slide begins: so
+    /// whatever speaks against a key is said at once, and a browser that describes its pages only when it is asked
+    /// has a head start. Runs on the players' queue, like everything that waits for another app.
+    private func jog(_ scrub: Scrub, with keys: SeekKeys) {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        func step() -> JogSlide.Step { queue.sync { scrub.jog.step(at: now()) } }
+        func stop(_ why: KeyScene.Refusal) { queue.async { self.giveUp(scrub, .press(keys), because: why) } }
+        guard let process = SeekKeys.keyboard.process(of: keys) else { return stop(.notInFront) }
+        /// nil if a key may be pressed now. An app that does not say what has the keyboard is asked again for a while.
+        func refusal() -> KeyScene.Refusal? {
+            let asked = now()
+            while true {
+                let allowed = queue.sync { settings.enabled ? settings.seekKeyApps : [] }
+                let why = SeekKeys.keyboard.look(keys, in: process, allowed: allowed).refusal(of: keys)
+                guard why == .unknown, now() - asked < ScrubSlide.patience else { return why }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+        }
+        if let why = refusal() { return stop(why) }
+        queue.sync { if self.scrub === scrub { Haptics.tick(.begin) } }
+        while true {
+            switch step() {
+            case .over: return
+            case let .wait(seconds): _ = scrub.stirred.wait(timeout: .now() + (seconds ?? 1))
+            case .press:
+                if let why = refusal() { return stop(why) }
+                // The finger may have turned back while the app was asked, or be gone for too long by now.
+                guard case let .press(forward) = step() else { continue }
+                SeekKeys.keyboard.press(forward ? keys.forward : keys.back, in: process)
+                Players.video.pressed(in: process, at: now())
+                queue.sync { self.pressed(forward: forward, by: scrub, in: keys) }
+            }
+        }
+    }
+
+    private func pressed(forward: Bool, by scrub: Scrub, in keys: SeekKeys) {
+        let tick = scrub.jog.pressed(forward: forward, at: ProcessInfo.processInfo.systemUptime)
+        Log.add(.action, "\(scrub.edge.title) slide → \((forward ? keys.forward : keys.back).label) in \(keys.id), \(keys.told(scrub.jog.net)) in all")
+        if self.scrub === scrub { Haptics.tick(tick == .limit ? .limit : .detent) }
+    }
+
     private func follow(_ scrub: Scrub, by delta: Double, to position: Double, at time: Double) {
+        scrub.jog.moved(by: delta)
         let before = scrub.slide.playhead
         switch scrub.slide.moved(by: delta, to: position, at: time) {
         case .limit: Haptics.tick(.limit)
@@ -305,14 +354,16 @@ final class GestureRouter {
         }
     }
 
-    /// There is no player to move, and the overlay says why.
-    private func giveUp(_ scrub: Scrub, _ why: ScrubChoice) {
+    /// There is nothing to move, and the overlay says why. `refusal` is what speaks against pressing a key.
+    private func giveUp(_ scrub: Scrub, _ why: ScrubChoice, because refusal: KeyScene.Refusal? = nil) {
         // Which players somebody has is nothing for a lock screen to say.
         let edge = scrub.edge, isLocked = Session.isLocked
         func note(calling name: (String) -> String) -> String {
             switch why {
             case let .notOpen(player) where !isLocked: "\(name(player.id)) is not open"
             case let .notConnected(player) where !isLocked: "Connect \(name(player.id)) in Settings"
+            case let .noVideo(keys) where !isLocked: "No video is playing in \(name(keys.id))"
+            case let .press(keys) where !isLocked: refusal?.note(in: name(keys.id)) ?? "Nothing to scrub"
             default: "Nothing to scrub"
             }
         }

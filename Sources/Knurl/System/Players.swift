@@ -36,10 +36,23 @@ enum Players {
                           sounding: Set(running.filter { heard.contains($0.1) }.map(\.0)))
     }
 
+    /// For the seek keys: whether a video that was moved a moment ago is there still. Only on `queue`.
+    static var video = VideoMemory()
+
     /// Which player a slide moves and where it is, and when that was. Waits for the players: only on `queue`.
-    static func choose(pinned: String?, front: String?) -> (choice: ScrubChoice, asOf: Double) {
-        var asOf = 0.0
-        let choice = look(pinned, front).choose { player in
+    /// `pressable` are the apps whose seek keys may be pressed. No other is looked at for a video.
+    static func choose(pinned: String?, front: String?, pressable: Set<String> = []) -> (choice: ScrubChoice, asOf: Double) {
+        var asOf = 0.0, scene = look(pinned, front)
+        scene.pressable = pressable
+        if scene.pinned == nil, let keys = scene.keysInFront {
+            if let process = SeekKeys.keyboard.process(of: keys) {
+                scene.showsVideo = video.plays(holds: SeekKeys.keyboard.showsVideo(keys, in: process), in: process, at: ProcessInfo.processInfo.systemUptime)
+            } else {
+                // Another app has come to the front since the slide began.
+                scene.pressable = []
+            }
+        }
+        let choice = scene.choose { player in
             let (answer, time) = ask(player)
             asOf = time
             return answer

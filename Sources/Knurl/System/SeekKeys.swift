@@ -16,6 +16,11 @@ protocol SeekKeyboard {
     func press(_ key: KeyCombo, in process: pid_t)
 }
 
+extension SeekKeys {
+    /// The real one, but for the self-test.
+    static var keyboard: SeekKeyboard = RealSeekKeyboard()
+}
+
 struct RealSeekKeyboard: SeekKeyboard {
     func process(of keys: SeekKeys) -> pid_t? {
         NSWorkspace.shared.frontmostApplication.flatMap { $0.bundleIdentifier == keys.id ? $0.processIdentifier : nil }

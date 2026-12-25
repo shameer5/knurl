@@ -2,6 +2,7 @@
 import AppKit
 import IOKit.pwr_mgt
 import KnurlCore
+import os
 
 /// A thing on a page that does not exist. It lives in the self-test's own process, in no window, and the self-test
 /// asks this very process about it through Accessibility. So the code that asks is the real one and no other app
@@ -40,7 +41,137 @@ private final class MadeUpThing: NSAccessibilityElement {
     }
 }
 
+/// An app that does not exist, with a video in it. It notes down the keys it is given, and none is pressed anywhere.
+private final class MadeUpKeyboard: SeekKeyboard {
+    struct State {
+        var isInFront = true, showsVideo = true, isLocked = false, secureInput = false
+        /// What has the keyboard, by how often it was asked before.
+        var focus: (Int) -> Focus? = { _ in MadeUpKeyboard.player }
+        /// How long it takes to say so.
+        var delay = 0.0
+        /// How often it was asked for a video, and for what has the keyboard.
+        var lists = 0, looks = 0
+        var keys: [(key: String, time: Double)] = []
+        var pressed: String { keys.map(\.key).joined() }
+    }
+    let state = OSAllocatedUnfairLock(uncheckedState: State())
+
+    /// A player on a page, and a text field in its place.
+    static let player = Focus(kind: .init(role: "AXGroup"), isFocused: true, takesText: false,
+                              around: [.init(role: "AXWebArea"), .init(role: "AXWindow")], inside: [.init(role: "AXButton")])
+    static var text: Focus { var text = player; text.kind = .init(role: "AXTextField"); return text }
+
+    func process(of keys: SeekKeys) -> pid_t? { state.withLock { $0.isInFront ? 1 : nil } }
+    func showsVideo(_ keys: SeekKeys, in process: pid_t) -> Bool { state.withLock { $0.lists += 1; return $0.showsVideo } }
+    func look(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene {
+        Thread.sleep(forTimeInterval: state.withLock { $0.delay })
+        return state.withLockUnchecked {
+            $0.looks += 1
+            return KeyScene(isLocked: $0.isLocked, front: $0.isInFront ? keys.id : nil, allowed: allowed, hasAccess: true, secureInput: $0.secureInput,
+                            modifierHeld: false, focus: $0.focus($0.looks - 1))
+        }
+    }
+    func press(_ key: KeyCombo, in process: pid_t) { state.withLock { $0.keys.append((key.label, ProcessInfo.processInfo.systemUptime)) } }
+}
+
 extension SelfTest {
+    /// Whole slides over a video, from the recognizer's events to the keys, with a made-up app and a made-up keyboard.
+    static func seekKeySlideChecks(_ check: (String, Bool, String) -> Void) {
+        guard let safari = SeekKeys.all.first else { return }
+        let real = (SeekKeys.keyboard, Players.look, Players.front)
+        var settings = KnurlSettings()
+        (settings.showHUD, settings.haptics, settings.bottomEdge, settings.seekKeyApps) = (false, false, .playback, [safari.id])
+        Players.front = { safari.id }
+        Players.look = { pinned, front in ScrubScene(pinned: pinned, front: front, running: [], sounding: []) }
+        defer {
+            GestureRouter.shared.apply(KnurlSettings())
+            (SeekKeys.keyboard, Players.look, Players.front) = real
+        }
+        let mm = 1 / (MultitouchBridge.shared.slideGeometry.widthMM * EngineConfig().usableSpan)
+
+        /// A slide that goes so many millimetres in each frame, and what came of it: the keys, how often the app was
+        /// asked, and what the overlay would have said if there was no key.
+        func slide(_ frames: [Double], every pause: Double = 0.01, over state: MadeUpKeyboard.State = .init(), rightAfterAnother: Bool = false,
+                   midway: ((MadeUpKeyboard) -> Void)? = nil) -> (state: MadeUpKeyboard.State, note: String?) {
+            let keyboard = MadeUpKeyboard()
+            keyboard.state.withLockUnchecked { $0 = state }
+            SeekKeys.keyboard = keyboard
+            if !rightAfterAnother { Players.queue.sync { Players.video = VideoMemory() } }
+            GestureRouter.shared.apply(settings)
+            let line = Log.store.lines.last?.id ?? -1
+            GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2)])
+            for (frame, move) in frames.enumerated() {
+                Thread.sleep(forTimeInterval: pause)
+                if frame == frames.count / 2 { midway?(keyboard) }
+                GestureRouter.shared.handle([.slideChanged(.bottom, delta: move * mm, position: 0.2)])
+            }
+            GestureRouter.shared.handle([.slideEnded(.bottom)])
+            GestureRouter.shared.flush()
+            Players.queue.sync {}
+            GestureRouter.shared.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let why = "slide → playback position: "
+            let note = Log.store.lines.last { $0.id > line && $0.message.contains(why) }?.message.components(separatedBy: why).last
+            return (keyboard.state.withLockUnchecked { $0 }, note)
+        }
+        func gaps(_ state: MadeUpKeyboard.State) -> [Double] { zip(state.keys.dropFirst(), state.keys).map { $0.time - $1.time } }
+
+        let there = Array(repeating: 0.5, count: 40), back = Array(repeating: -0.5, count: 40)
+        let toAndFro = slide(there + back).state
+        check("a slide over a video in the app in front presses that app's own keys, one for every 8 mm, there and back",
+              toAndFro.pressed == "→→←←", toAndFro.pressed)
+        let flick = slide([32]).state
+        check("a flick presses what it owes after the finger has gone, never faster than ten a second",
+              flick.pressed == "→→→→" && gaps(flick).allSatisfy { $0 >= Jog.interval - 0.001 }, "\(flick.pressed), " + gaps(flick).map { String(format: "%.0f ms", $0 * 1000) }.joined(separator: ", "))
+        check("the app is asked what has the keyboard as the slide begins, and again for every key", flick.looks == 5 && slide([0]).state.looks == 1, "\(flick.looks) times")
+
+        var state = MadeUpKeyboard.State()
+        var wrongly: [String] = []
+        /// Behind a lock screen the overlay says no more than that there is nothing.
+        func said(_ note: String) -> String { Session.isLocked ? "Nothing to scrub" : note }
+        func expect(_ what: String, _ keys: String, _ note: String?, _ got: (state: MadeUpKeyboard.State, note: String?)) {
+            if got.state.pressed != keys || got.note != note.map(said) { wrongly.append("\(what): \(got.state.pressed) \(got.note ?? "")") }
+        }
+        state.focus = { _ in MadeUpKeyboard.text }
+        expect("a text field", "", "A text field has the keyboard", slide([32], over: state))
+        state.focus = { $0 == 2 ? MadeUpKeyboard.text : MadeUpKeyboard.player }
+        expect("a text field after the first key", "→", "A text field has the keyboard", slide([32], over: state))
+        state.focus = { $0 < 3 ? nil : MadeUpKeyboard.player }
+        expect("one that needs a moment to say", "→→→→", nil, slide([32], over: state))
+        state.focus = { _ in nil }
+        expect("one that never says", "", "Can't tell what has the keyboard", slide([32], over: state))
+        state = .init(isLocked: true)
+        expect("a locked Mac", "", "Nothing to scrub", slide([32], over: state))
+        state = .init(secureInput: true)
+        expect("secure input", "", "Secure keyboard entry is on", slide([32], over: state))
+        expect("another app in front midway", "→", "the app is not in front any more", slide(there, every: 0.02) { $0.state.withLock { $0.isInFront = false } })
+        expect("switched off midway", "→", "Nothing to scrub", slide(there, every: 0.02) { _ in
+            var off = settings
+            off.seekKeyApps = []
+            GestureRouter.shared.apply(off)
+        })
+        state = .init(delay: 0.4)
+        expect("a finger that turned back while the app was asked", "", nil, slide([6, -6], every: 0.3, over: state))
+        state = .init(isInFront: false)
+        expect("another app in front by the time it is asked", "", "Nothing to scrub", slide([32], over: state))
+        check("no key where it does not belong, and the overlay says why", wrongly.isEmpty, wrongly.joined(separator: "; "))
+
+        state = .init(showsVideo: false)
+        let still = slide([32], over: state)
+        check("with no video playing the app is not asked what has the keyboard", still.state.pressed.isEmpty && still.state.looks == 0 && still.note == said("No video is playing in Safari"),
+              still.note ?? "")
+        _ = slide([6])
+        let jumping = slide([6], over: state, rightAfterAnother: true)
+        check("a video that was moved a moment ago is taken to be playing still", jumping.state.pressed == "→", jumping.note ?? "")
+        settings.seekKeyApps = Set(SeekKeys.all.map(\.id)).subtracting([safari.id])
+        let off = slide([32])
+        settings.seekKeyApps = [safari.id]
+        settings.playbackPlayer = Player.all[0].id
+        let pinned = slide([32])
+        check("one that is not switched on is not even looked at, and none is while a player is pinned",
+              [off, pinned].allSatisfy { $0.state.pressed.isEmpty && $0.state.looks + $0.state.lists == 0 } && off.note == "Nothing to scrub", "\(off.note ?? ""), \(pinned.note ?? "")")
+    }
+
     /// The seek keys, without an app and without a key.
     static func seekKeyChecks(_ check: (String, Bool, String) -> Void) {
         // macOS answers about an app only once that has finished launching.
@@ -49,6 +180,8 @@ extension SelfTest {
         let before = NSApp.accessibilityApplicationFocusedUIElement()
         defer { NSApp.setAccessibilityApplicationFocusedUIElement(before) }
         guard let safari = SeekKeys.all.first else { return }
+        // Behind a lock screen every app says that it has no such thing. Seen on macOS 26.5.2.
+        let canAsk = AXIsProcessTrusted() && !Session.isLocked
 
         /// What the guard makes of a window of Safari's in which `focused` has the keyboard.
         func verdict(_ focused: (MadeUpThing) -> MadeUpThing?, on page: MadeUpThing...) -> String {
@@ -67,7 +200,11 @@ extension SelfTest {
         func child(_ n: Int) -> (MadeUpThing) -> MadeUpThing? { { ($0.first("AXWebArea")?.accessibilityChildren() as? [MadeUpThing])?[n] } }
 
         var odd: [String] = []
-        func expect(_ wanted: String, _ what: String, _ got: String) { if got != wanted { odd.append("\(what): \(got), not \(wanted)") } }
+        func expect(_ wanted: String, _ what: String, _ got: @autoclosure () -> String) {
+            guard canAsk else { return }
+            let got = got()
+            if got != wanted { odd.append("\(what): \(got), not \(wanted)") }
+        }
         expect("a key", "a player", verdict(child(0), on: thing("AXWebArea", nil, video())))
         expect("a key", "a player's button", verdict({ $0.first("AXButton") }, on: thing("AXWebArea", nil, video())))
         expect("elsewhere", "a player's slider", verdict({ $0.first("AXSlider") }, on: thing("AXWebArea", nil, video())))
@@ -99,7 +236,11 @@ extension SelfTest {
             while let next = (at?.accessibilityChildren() as? [MadeUpThing])?.first(where: { $0.accessibilityRole() == .group }) { at = next }
             return at?.accessibilityParent() as? MadeUpThing
         }, on: thing("AXWebArea", nil, deep)))
-        check("what has the keyboard is read from a page as macOS tells it, and only a player and the page itself get a key", odd.isEmpty, odd.joined(separator: "; "))
+        if canAsk {
+            check("what has the keyboard is read from a page as macOS tells it, and only a player and the page itself get a key", odd.isEmpty, odd.joined(separator: "; "))
+        } else {
+            print("SKIP  what has the keyboard on a page: " + (Session.isLocked ? "with the Mac locked no app says it" : "no Accessibility access"))
+        }
 
         // The self-test is behind whatever app is in front. With this page in it a key would be right, were it in front.
         NSApp.setAccessibilityApplicationFocusedUIElement(MadeUpThing("AXWindow", nil, [thing("AXWebArea", nil, video())]).first("AXGroup"))

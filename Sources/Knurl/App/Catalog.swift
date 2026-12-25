@@ -79,6 +79,23 @@ extension KnurlSettings {
     var scrubs: Bool { PadEdge.allCases.contains { self[$0] == .playback } }
 }
 
+extension KeyScene.Refusal {
+    /// What the overlay says when a slide presses no key in an app.
+    func note(in app: String) -> String {
+        switch self {
+        case .locked, .notSwitchedOn: "Nothing to scrub"
+        case .notInFront: "\(app) is not in front any more"
+        case .noAccess: "Needs Accessibility access"
+        case .secureInput: "Secure keyboard entry is on"
+        case .modifierHeld: "Let go of the modifier key"
+        case .unknown: "Can't tell what has the keyboard"
+        case .text: "A text field has the keyboard"
+        case .application: "This page keeps the arrow keys"
+        case .elsewhere: "Click the video first"
+        }
+    }
+}
+
 extension SlideMode {
     var title: String {
         switch self {
