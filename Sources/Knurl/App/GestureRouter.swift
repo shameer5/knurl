@@ -264,8 +264,7 @@ final class GestureRouter {
     /// The log is told that an edge scrubs and why one does not, here and below, and neither which player it is nor where
     /// that stands: its last lines go into reports that people post.
     private func found(_ player: Player, _ reading: PlayerReading, asOf time: Double, for scrub: Scrub) {
-        // The place is as old as the question about it, and the answer has taken its time as well.
-        if !scrub.slide.isTooLate(at: ProcessInfo.processInfo.systemUptime) { scrub.slide.answered(reading, by: player, at: time) }
+        scrub.slide.answered(reading, by: player, at: time)
         Log.add(.action, "\(scrub.edge.title) slide → playback position" + (scrub.slide.playhead == nil ? ": the player answered too late" : ""))
         guard self.scrub === scrub else { return }
         scrub.isShown = true
@@ -333,7 +332,7 @@ final class GestureRouter {
     /// The player quit under the finger, is at another track by now, was taken away from Knurl in System Settings, or
     /// has said nothing for a second.
     private func lost(_ scrub: Scrub) {
-        Log.add(.action, "\(scrub.edge.title) slide: the player has quit, is at another track, may not be controlled any more or does not answer")
+        Log.add(.action, "\(scrub.edge.title) slide → the player has quit, is at another track, may not be controlled any more or does not answer")
         guard self.scrub === scrub else { return }
         MultitouchBridge.shared.refusePointerHold()
         endScrub()

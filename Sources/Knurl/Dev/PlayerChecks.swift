@@ -279,7 +279,14 @@ extension SelfTest {
         check("a player is sent nowhere unless it says that it is still at the same track, and is given up after a second",
               unsure.allSatisfy { $0.came.places.isEmpty && $0.came.took < 1.5 },
               unsure.map { "\($0.what): \($0.came.places) in \(String(format: "%.1f", $0.came.took)) s" }.joined(separator: "; "))
+        let refused = movingOn { made.play(music, error: errAEEventNotPermitted) }
+        check("one that Knurl may not control any more is given up at once", refused.places.isEmpty && refused.took < 0.5, "\(refused)")
+        // Twice, and the first time is not held against it the second time.
         let silent = movingOn {
+            made.play(music, error: errAENoSuchObject)
+            Thread.sleep(forTimeInterval: 0.4)
+            made.play(music, at: 61, of: 180, playing: true)
+            Thread.sleep(forTimeInterval: 0.8)
             made.play(music, error: errAENoSuchObject)
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { made.play(music, at: 63, of: 180, playing: true) }
         }
