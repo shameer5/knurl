@@ -20,6 +20,7 @@ struct SettingsRootView: View {
     /// A corner or a tap on the case whose new choice still needs its detail: its row in Gestures is asking for it.
     @State private var pending: PendingChoice?
     let shortcuts: ShortcutList
+    let players: PlayerList
     let taps: PalmTapFeed
     let updater: Updater
 
@@ -38,11 +39,12 @@ struct SettingsRootView: View {
     static let windowSize = CGSize(width: 880, height: 560)
 
     init(store: SettingsStore, feed: TouchFeed, permissions: Permissions, shortcuts: ShortcutList = .shared,
-         taps: PalmTapFeed = .shared, updater: Updater = .shared, tab: Tab = .gestures, pending: PendingChoice? = nil) {
+         players: PlayerList = .shared, taps: PalmTapFeed = .shared, updater: Updater = .shared, tab: Tab = .gestures, pending: PendingChoice? = nil) {
         self.store = store
         self.feed = feed
         self.permissions = permissions
         self.shortcuts = shortcuts
+        self.players = players
         self.taps = taps
         self.updater = updater
         _tab = State(initialValue: tab)
@@ -59,7 +61,7 @@ struct SettingsRootView: View {
                 switch tab {
                 case .gestures:
                     GesturesPane(store: store, permissions: permissions, shortcuts: shortcuts, hovered: $hovered,
-                                 pending: $pending, choose: choose, taps: taps)
+                                 pending: $pending, choose: choose, taps: taps, players: players)
                 case .feel: FeelPane(store: store)
                 case .general: GeneralPane(store: store, permissions: permissions, updater: updater)
                 }
@@ -221,7 +223,7 @@ extension SettingsRootView {
         func spec(_ name: String, tab: Tab = .gestures, accessibility: Bool = true,
                   touches: [RawTouch] = [], slide: TouchFeed.Slide? = nil, corners: [PadCorner: CornerLight] = [:],
                   pending: PendingChoice? = nil, height: CGFloat? = nil,
-                  taps: @escaping @autoclosure () -> PalmTapFeed = PalmTapFeed(), update: UpdateCheck.Standing = .upToDate,
+                  taps: @escaping @autoclosure () -> PalmTapFeed = PalmTapFeed(), players: [Players.Standing] = [], update: UpdateCheck.Standing = .upToDate,
                   _ change: @escaping (inout KnurlSettings) -> Void = { _ in }) -> Snapshot.Spec {
             Snapshot.Spec(name, size: CGSize(width: windowSize.width, height: height ?? windowSize.height)) {
                 var settings = KnurlSettings()
@@ -229,6 +231,9 @@ extension SettingsRootView {
                 return SettingsRootView(store: .preview(settings), feed: .preview(touches: touches, slide: slide, corners: corners),
                                         permissions: .preview(accessibility: accessibility),
                                         shortcuts: .preview(["Morning Routine", "Start Focus", "Toggle Dark Mode"]),
+                                        players: PlayerList(zip(Player.all, players).map { player, standing in
+                                            .init(player: player, name: Apps.name(of: player.id) ?? player.id, standing: standing)
+                                        }, isFixed: true),
                                         taps: taps(), updater: .preview(update), tab: tab, pending: pending)
             }
         }
@@ -251,6 +256,16 @@ extension SettingsRootView {
             spec("settings-corner-runshortcut-choosing", pending: .init(slot: .corner(.bottomRight), kind: .runShortcut)),
             spec("settings-corner-openapp") { $0.bottomRightCorner = .openApp("com.apple.Safari") },
             spec("settings-corner-openapp-choosing", pending: .init(slot: .corner(.topLeft), kind: .openApp)),
+            // An edge that scrubs. The standings are those of Music, Spotify, TV and QuickTime Player, in this order.
+            spec("settings-scrub-new", players: [.notOpen, .notAsked, .notOpen, .notOpen]) { $0.bottomEdge = .playback },
+            spec("settings-scrub-connected", players: [.notOpen, .allowed, .notOpen, .allowed]) { $0.bottomEdge = .playback },
+            spec("settings-scrub-refused", players: [.allowed, .refused, .notOpen, .notAsked]) {
+                $0.bottomEdge = .playback
+                $0.playbackPlayer = "com.spotify.client"
+            },
+            spec("settings-scrub-none") { $0.bottomEdge = .playback },
+            spec("settings-scrub-live", touches: [finger(x: 0.52, y: 0.03)], slide: .init(edge: .bottom, target: .playback, level: 0.37, seconds: 83),
+                 players: [.notOpen, .allowed, .notOpen, .notOpen]) { $0.bottomEdge = .playback },
             // Taller than the window, to show the section the real one scrolls to.
             spec("settings-palm-off", height: 900),
             spec("settings-palm-on", height: 1100, taps: PalmTapFeed(knocks: [2.6, 3.4, 2.9], outcome: .tap(.triple))) {
@@ -296,6 +311,7 @@ extension SettingsRootView {
             },
             spec("settings-corner-runshortcut-gone") { $0.bottomRightCorner = .runShortcut("Old Routine") },
             spec("settings-feel", tab: .feel),
+            spec("settings-feel-scrub", tab: .feel) { $0.bottomEdge = .playback },
             spec("settings-general", tab: .general, accessibility: false),
             spec("settings-general-granted", tab: .general),
             spec("settings-live-slide", touches: [finger(x: 0.97, y: 0.62)], slide: .init(edge: .right, target: .volume, level: 0.64)),

@@ -246,6 +246,60 @@ enum Players {
     }
 }
 
+/// The players on this Mac and where Knurl stands with each, for Settings. Main thread only.
+final class PlayerList: ObservableObject {
+    static let shared = PlayerList(Players.installed.map { Row(player: $0, name: Apps.name(of: $0.id) ?? $0.id) })
+
+    struct Row: Equatable, Identifiable {
+        let player: Player
+        let name: String
+        /// nil until macOS has been asked.
+        var standing: Players.Standing?
+        var id: String { player.id }
+    }
+
+    @Published private(set) var rows: [Row]
+    /// The one whose Connect button was pressed, until macOS has its answer.
+    @Published private(set) var connecting: String?
+    private let isFixed: Bool
+
+    /// A fixed list asks nobody anything, for previews and snapshots.
+    init(_ rows: [Row], isFixed: Bool = false) {
+        self.rows = rows
+        self.isFixed = isFixed
+    }
+
+    /// Asks macOS again, which puts nothing on the screen.
+    func refresh() {
+        guard !isFixed else { return }
+        let players = rows.map(\.player)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let standings = players.map { Players.standing(with: $0) }
+            DispatchQueue.main.async {
+                let rows = zip(self.rows, standings).map { Row(player: $0.player, name: $0.name, standing: $1) }
+                if rows != self.rows { self.rows = rows }
+            }
+        }
+    }
+
+    func connect(_ row: Row) {
+        guard !isFixed, connecting == nil else { return }
+        connecting = row.id
+        Players.connect(row.player) { standing in
+            Log.add(.action, "\(row.id) after Connect: \(standing)")
+            self.connecting = nil
+            self.refresh()
+        }
+    }
+
+    /// Where a player that was refused can be allowed after all.
+    static func openAutomationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
+
 extension FourCharCode {
     /// The number that a four-letter code stands for. The name keeps it apart from reading digits, which `FourCharCode("1234")` does.
     init(letters code: String) { self = code.utf8.reduce(0) { $0 << 8 | FourCharCode($1) } }

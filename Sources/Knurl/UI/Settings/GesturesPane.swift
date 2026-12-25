@@ -24,6 +24,7 @@ extension SettingsRootView {
         let choose: (CornerAction.Kind, ActionSlot) -> Void
         @ObservedObject var taps: PalmTapFeed
         @ObservedObject var unlocker = Unlocker.shared
+        @ObservedObject var players = PlayerList.shared
         @State private var askingForPassword = false
         /// What keeps this copy of the app from reading the saved password. Only its pictures open with something.
         @State var obstacle: SavedPassword.Obstacle?
@@ -45,6 +46,8 @@ extension SettingsRootView {
                 } footer: {
                     Text("Slide a finger along an edge to change its level.")
                 }
+
+                if store.settings.scrubs { playback }
 
                 Section {
                     ForEach(PadCorner.allCases, id: \.self) { corner in
@@ -85,6 +88,82 @@ extension SettingsRootView {
         private func lookForPassword() {
             // Only the real settings have a keychain item behind them; a preview's are made up.
             if store === SettingsStore.shared, store.settings.palmUnlock { obstacle = LoginPassword.obstacle() }
+        }
+
+        // MARK: Playback
+
+        /// Which player an edge moves, and which ones Knurl may control. Here while an edge is set to it.
+        private var playback: some View {
+            Section {
+                Picker(selection: Binding(get: { pinned?.id }, set: { store.settings.playbackPlayer = $0 })) {
+                    Text("Automatic").tag(String?.none)
+                    Divider()
+                    ForEach(players.rows) { Text($0.name).tag(Optional($0.id)) }
+                } label: {
+                    Text("Player")
+                    Text(pinned.map { "Only \($0.name), whatever is in front" } ?? "The one in front, or else the one that is playing")
+                }
+                ForEach(players.rows, content: row)
+                if players.rows.isEmpty {
+                    Text("None of the players that Knurl can move is on this Mac: Music, Spotify, TV, QuickTime Player and VLC.")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Playback")
+            } footer: {
+                Text((store.settings.slideMode == .absolute
+                        ? "Where you touch the edge is the place in the track. "
+                        : "Slide along the edge to scrub: slowly for a few seconds at a time, quickly to get across the track. ")
+                     + "macOS asks once for each player whether Knurl may control it. Knurl asks a player where it is, how long "
+                     + "the track is and whether it plays, and nothing else.")
+            }
+            .onAppear { players.refresh() }
+            // Back from System Settings, or a player has been opened or closed.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in players.refresh() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in players.refresh() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in players.refresh() }
+        }
+
+        /// nil is Automatic, which a player that has left this Mac falls back to.
+        private var pinned: PlayerList.Row? { players.rows.first { $0.id == store.settings.playbackPlayer } }
+
+        private func caption(_ text: String) -> some View { Text(text).font(.subheadline).foregroundStyle(.secondary) }
+
+        /// A player and where Knurl stands with it.
+        private func row(_ row: PlayerList.Row) -> some View {
+            LabeledContent {
+                switch row.standing {
+                case .allowed:
+                    Label {
+                        Text("Connected").foregroundStyle(Theme.Palette.textSecondary)
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Palette.positive)
+                    }
+                case .notAsked, .notOpen:
+                    Button("Connect…") { players.connect(row) }
+                        .disabled(players.connecting != nil)
+                        .accessibilityLabel("Connect \(row.name)")
+                case .refused:
+                    Button("Open System Settings…", action: PlayerList.openAutomationSettings)
+                case nil:
+                    EmptyView()
+                }
+            } label: {
+                Label {
+                    // The caption goes under the name. As a second line of the row it would go under the icon.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name)
+                        switch row.standing {
+                        case .notOpen: caption("Not open. Connect opens it.")
+                        case .refused: caption("Refused. Switch it on there, under Knurl.")
+                        case .notAsked, .allowed, nil: EmptyView()
+                        }
+                    }
+                } icon: {
+                    // As wide as the drawings beside the other rows, so that the names stand in one line.
+                    if let icon = Apps.icon(of: row.id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18).frame(width: 22) }
+                }
+            }
         }
 
         // MARK: Palm rests

@@ -68,9 +68,15 @@ extension EdgeTarget {
         case .volume: "speaker.wave.2.fill"
         case .brightness: "sun.max.fill"
         case .keyboard: "light.max"
-        case .playback: "playpause.fill"
+        // A playhead that goes both ways.
+        case .playback: "arrowtriangle.left.and.line.vertical.and.arrowtriangle.right.fill"
         }
     }
+}
+
+extension KnurlSettings {
+    /// Whether any edge moves a player's playhead.
+    var scrubs: Bool { PadEdge.allCases.contains { self[$0] == .playback } }
 }
 
 extension SlideMode {

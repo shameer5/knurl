@@ -34,7 +34,9 @@ extension SettingsRootView {
                     }
                     .pickerStyle(.segmented)
                     slider("Sensitivity",
-                           absolute ? "Not used in absolute mode" : "At 1.00× a slide along the whole edge covers the whole range",
+                           absolute ? "Not used in absolute mode"
+                               : store.settings.scrubs ? "At 1.00× the whole edge covers the whole range. Higher scrubs further."
+                               : "At 1.00× a slide along the whole edge covers the whole range",
                            \.sensitivity, in: Limits.sensitivity, step: 0.05, format: "%.2f×")
                         .disabled(absolute)
                     slider("Activation distance", "How far a finger must travel before a slide takes over",
