@@ -27,13 +27,15 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - A video that is muted or set to repeat is not found in Safari, and one without a soundtrack is not found in Firefox. Neither browser keeps the display lit for one, and that is what Knurl goes by.
   - The video has to be playing, and the player or the page has to have the keyboard. If something else has it, the overlay says to click the video first, and on many players that click pauses it.
   - The caret can stay in a field or in a half-written comment when a player is clicked. Knurl then takes it that something is being written, until some words on the page are clicked.
-  - A page can give the arrow keys a meaning of its own while a video plays: the next photo, the next slide, a move in a game. Knurl cannot see that and presses all the same.
-  - A page that shows another computer, or an editor that draws its text itself and has no field for it that Accessibility can see, looks to Knurl like any other group. An arrow key goes through to whatever is in there.
+  - A page can give the arrow keys a meaning of its own while a video plays: the next photo, the next slide of a presentation that the video is part of, a move in a game. Knurl cannot see that and presses all the same.
+  - A page that shows another computer, or an editor that draws its text itself and has no field for it that Accessibility can see, looks to Knurl like any other group. Safari may leave such a thing out and name the page. An arrow key goes through to whatever is in there.
   - A page that hides a text field from Accessibility hides it from Knurl.
   - The key is pressed some thousandths of a second after the look. If the keyboard goes into a text field in between, the caret there moves by one.
+  - A page that hangs may get its keys late. By Chromium's source, Chrome, Arc, Dia, Edge and Brave answer for a page from what they last heard of it, and send it a key without waiting for it to be taken. The presses of a whole slide can then arrive together once the page goes on, wherever its keyboard is by that time.
   - Players that call themselves an application get no key. JW Player does, by its source.
   - A player in a frame gets one only if something in the frame says that it has the keyboard. In Chrome, Arc, Dia, Edge, Brave and Firefox a video that shows no controls gets none.
-  - Knurl asks which app plays a video, not which window. If one plays in another window of the app in front, or in a small window of its own over the page, the key goes to what has the keyboard.
+  - Knurl asks which app plays a video, not which window or tab. If one plays in another window of the app in front, or in a small window of its own over the page, the key goes to what has the keyboard, and the overlay counts it whether anything moved or not. A call or a live stream counts as a video that plays.
+  - The seconds shown for IINA hold for the keys it comes with. If you gave its arrow keys another job or another step, they do that, and the label is wrong.
   - A site kept in the Dock as an app of its own is an app that Knurl does not know. So are Vivaldi, Opera, Orion and Zen.
   - A browser that is asked what has the keyboard keeps a description of its pages from then on, as it does for VoiceOver, and that costs it some work.
 - **Mute Microphone** uses the microphone's own mute switch. A microphone without one cannot be muted, and nothing on screen shows that the microphone is still muted later.

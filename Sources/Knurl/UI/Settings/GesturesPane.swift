@@ -183,7 +183,7 @@ extension SettingsRootView {
             } footer: {
                 Text("These apps do not say where their video is. While one plays in the app in front, a slide presses that app's "
                      + "own left and right arrow keys, one step at a time. Before each step Knurl asks the app what kind of thing "
-                     + "has the keyboard, and presses nothing in a text field or when it cannot tell.")
+                     + "has the keyboard, and presses nothing if it names a text field or does not answer.")
             }
             .disabled(pinned != nil)
         }

@@ -130,10 +130,11 @@ An arrow key moves the caret in what somebody is writing, a slider, the choice i
 
 - The Mac is not locked, and the screen is this account's. Keys at a lock screen go to the password field.
 - The app is the one in front, and its switch is on.
+- Knurl is on, the edge still has the playback position, and no player has been picked in Settings since the slide began.
 - Knurl has Accessibility access.
 - No app has asked macOS for secure keyboard entry, as a password field does.
 - Nobody holds ⌘, ⇧, ⌥ or ⌃. An arrow key means something else with each of them.
-- The app says what has the keyboard, and that thing says so too. One that does not say is asked again for up to a second.
+- The app says what has the keyboard, and that thing says so too. One that does not say is asked again for up to a second, and a slide that begins in the meantime waits for that.
 - It takes no text: by its kind, because its text or the selection in it could be set, or because it is part of something that can be written in.
 - The caret does not stand in anything like that either. While a field shows suggestions, Chrome and Firefox say that the one marked has the keyboard, and an arrow key would still move the caret in the field.
 - In a browser it is the page, or a group, a button, a check box or a link on the page. That is what a click on a player leaves the keyboard with. Between it and its page there are only groups and plain lists. Everything else is refused because it is not on this list: sliders, lists to choose from, menus, tabs, tables, trees, toolbars, the browser's own fields and buttons, and whatever nobody thought of.
