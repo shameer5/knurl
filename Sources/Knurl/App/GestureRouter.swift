@@ -316,8 +316,12 @@ final class GestureRouter {
 
     private func pressed(forward: Bool, by scrub: Scrub, in keys: SeekKeys) {
         let tick = scrub.jog.pressed(forward: forward, at: ProcessInfo.processInfo.systemUptime)
-        Log.add(.action, "\(scrub.edge.title) slide → \((forward ? keys.forward : keys.back).label) in \(keys.id), \(keys.told(scrub.jog.net)) in all")
-        if self.scrub === scrub { Haptics.tick(tick == .limit ? .limit : .detent) }
+        let edge = scrub.edge, told = keys.told(scrub.jog.net), isDown = self.scrub === scrub
+        Log.add(.action, "\(edge.title) slide → \((forward ? keys.forward : keys.back).label) in \(keys.id), \(told) in all")
+        if isDown { Haptics.tick(tick == .limit ? .limit : .detent) }
+        // Once the finger has gone the overlay may belong to the next slide.
+        guard settings.showHUD, isDown || self.scrub == nil && active == nil else { return }
+        DispatchQueue.main.async { HUD.shared.count(told, edge: edge, fingerIsDown: isDown) }
     }
 
     private func follow(_ scrub: Scrub, by delta: Double, to position: Double, at time: Double) {

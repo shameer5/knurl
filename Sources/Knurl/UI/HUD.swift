@@ -8,8 +8,15 @@ final class HUDModel: ObservableObject {
         case meter(target: EdgeTarget, edge: PadEdge)
         /// `corner` nil is the middle of the bottom edge.
         case toast(corner: PadCorner?, symbol: String, label: String)
-        /// A few words where the meter would have been: why a slide moves nothing.
+        /// A few words where the meter would have been: why a slide moves nothing, or what it has done to an app that
+        /// does not say where its video is.
         case note(edge: PadEdge, symbol: String, label: String)
+
+        /// Whatever a note says, it is the same note, and its words change where they stand.
+        var id: Self {
+            guard case let .note(edge, symbol, _) = self else { return self }
+            return .note(edge: edge, symbol: symbol, label: "")
+        }
     }
 
     @Published var content: Content?
@@ -120,8 +127,23 @@ final class HUD {
         hide(after: 1.2)
     }
 
+    /// What a slide has done so far to an app that is moved with its own keys, where its meter would have been. Like
+    /// one it stays until `endMeter`, unless the finger has gone already.
+    func count(_ label: String, edge: PadEdge, fingerIsDown: Bool) {
+        let content = HUDModel.Content.note(edge: edge, symbol: EdgeTarget.playback.symbol, label: label)
+        if model.visible, model.content?.id == content.id {
+            pendingHide?.cancel()
+            withAnimation(Theme.Motion.reduced ? nil : Theme.Motion.snappy) { model.content = content }
+        } else {
+            placeOnPointerScreen()
+            present(content)
+        }
+        if !fingerIsDown { hide(after: 0.9) }
+    }
+
     func endMeter() {
-        guard case .meter = model.content, model.visible else { return }
+        if case .toast = model.content { return }
+        guard model.visible else { return }
         withAnimation(Theme.Motion.snappy) { model.overshoot = 0 }
         hide(after: 0.9)
     }
@@ -360,7 +382,7 @@ struct HUDRootView: View {
                 }
                 .padding(16)
                 .transition(transition(for: content))
-                .id(content)
+                .id(content.id)
             }
         }
         .padding(model.insets)
@@ -530,7 +552,7 @@ struct ToastView: View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.body.weight(.semibold))
             // A shortcut's name can be any length.
-            Text(label).font(.body.weight(.medium))
+            Text(label).font(.body.weight(.medium)).contentTransition(.numericText())
                 .lineLimit(1).truncationMode(.middle).frame(maxWidth: 240).fixedSize()
         }
         .foregroundStyle(.white)
@@ -558,6 +580,9 @@ extension HUD {
         func scrub(_ edge: PadEdge, at place: Double, of length: Double) -> some View {
             scene(.meter(target: .playback, edge: edge), level: place / length, track: .init(place: place, length: length))
         }
+        func note(_ edge: PadEdge, _ label: String) -> some View {
+            scene(.note(edge: edge, symbol: EdgeTarget.playback.symbol, label: label))
+        }
         let size = CGSize(width: 480, height: 300)
         return [
             Snapshot.Spec("hud-scrub-song", size: size) { scrub(.bottom, at: 83, of: 225) },
@@ -571,6 +596,12 @@ extension HUD {
             Snapshot.Spec("hud-scrub-connect", size: size) {
                 scene(.note(edge: .right, symbol: EdgeTarget.playback.symbol, label: "Connect Spotify in Settings"))
             },
+            // What a slide says that presses an app's own keys, or why it presses none.
+            Snapshot.Spec("hud-seek-steps", size: size) { note(.bottom, SeekKeys.all[0].told(4)) },
+            Snapshot.Spec("hud-seek-seconds", size: size) { note(.right, SeekKeys.all[7].told(-2)) },
+            Snapshot.Spec("hud-seek-text", size: size) { note(.bottom, KeyScene.Refusal.text.note(in: "Safari")) },
+            Snapshot.Spec("hud-seek-elsewhere", size: size) { note(.right, KeyScene.Refusal.elsewhere.note(in: "Safari")) },
+            Snapshot.Spec("hud-seek-no-video", size: size) { note(.bottom, "No video is playing in Microsoft Edge") },
             Snapshot.Spec("hud-volume", size: size) { scene(.meter(target: .volume, edge: .right)) },
             Snapshot.Spec("hud-volume-low", size: size) { scene(.meter(target: .volume, edge: .right), level: 0.08) },
             Snapshot.Spec("hud-brightness", size: size) { scene(.meter(target: .brightness, edge: .left), level: 0.82) },
