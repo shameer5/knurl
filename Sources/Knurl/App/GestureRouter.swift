@@ -262,12 +262,14 @@ final class GestureRouter {
     }
 
     private func follow(_ scrub: Scrub, by delta: Double, to position: Double, at time: Double) {
+        let before = scrub.slide.playhead
         switch scrub.slide.moved(by: delta, to: position, at: time) {
         case .limit: Haptics.tick(.limit)
         case .detent: Haptics.tick(.detent)
         case nil: break
         }
-        scrub.stirred.signal()
+        // A finger that lies still trembles, and every one of these puts off the next look at the player.
+        if before == nil || scrub.slide.playhead != before { scrub.stirred.signal() }
         show(scrub)
     }
 

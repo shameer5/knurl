@@ -316,6 +316,21 @@ extension SelfTest {
         made.beforeEach(nil)
         let back = made.told.last.map { $0.place - 60 - ($0.at - askedAt) } ?? 99
         check("a place is worked out as the order leaves, not before the player has said that it is still there", abs(back) < 0.05, String(format: "%.2f s off", back))
+        // A finger that lies still trembles by a tenth of a millimetre, a hundred times a second.
+        made.play(music, at: 60, of: 180, playing: true)
+        GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2), .slideChanged(.bottom, delta: 0.05, position: 0.25)])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let wasLit = TouchFeed.shared.slide != nil
+        Players.process = { _ in nil }
+        for frame in 0..<60 {
+            GestureRouter.shared.handle([.slideChanged(.bottom, delta: frame.isMultiple(of: 2) ? 0.001 : -0.001, position: 0.25)])
+            RunLoop.main.run(until: Date().addingTimeInterval(0.008))
+        }
+        let isLit = TouchFeed.shared.slide != nil
+        GestureRouter.shared.handle([.slideEnded(.bottom)])
+        _ = orders()
+        Players.process = { _ in ProcessInfo.processInfo.processIdentifier }
+        check("a finger that trembles does not hide that the player has quit", wasLit && !isLit, "")
         // Another slide still has the player, and by the time this one gets its turn another app has come to the front.
         made.play(music, at: 60, of: 180, playing: true)
         fronts = []
