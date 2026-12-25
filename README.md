@@ -44,6 +44,7 @@ Knurl is a small menu-bar app for macOS. A MacBook's trackpad reports far more t
 - **It feels like a knob.** The trackpad ticks when a slide takes over, at every 10 % and at both ends. A meter appears at the screen edge that matches the edge under your finger, and the pointer holds still until you lift.
 - **The display you are looking at.** A brightness slide changes the display the pointer is on.
 - **Relative or absolute.** Grab anywhere and the level moves by how far you slide, or make the place you touch the level.
+- **Or a playhead.** Give an edge the playback position, and a slide scrubs through what is playing in Music, Spotify, TV, QuickTime Player or VLC: slowly for a few seconds at a time, quickly to get across the track. No edge does this until you set one to it, and each player has to be connected in Settings first.
 
 ### Corners are buttons
 
@@ -121,13 +122,14 @@ An app you [build yourself](#build-it-yourself) opens without that step.
 
 When a newer version is out, the menu bar icon gets a dot and its menu reads Update Available. A click opens the release page. Download the new disk image and replace the app in Applications: Knurl installs nothing by itself.
 
-From 0.2.0 on every release is signed with one certificate, the project's own, so that macOS takes a new version for the same app and Accessibility stays granted. Nobody has updated from one signed release to the next yet, so that is still to be seen. 0.1.0 was ad-hoc signed: coming from it, Accessibility has to be granted once more (Settings, General, **Grant access** clears the old entry and asks afresh). After every update expect Gatekeeper to ask as it did the first time, because no release is notarized, and unlocking with a tap has to be switched on again, which asks for the password: the new version cannot read the one that the old version saved, so it removes it and switches unlocking off.
+From 0.2.0 on every release is signed with one certificate, the project's own, so that macOS takes a new version for the same app, Accessibility stays granted and the players you connected stay connected. Nobody has updated from one signed release to the next yet, so that is still to be seen. 0.1.0 was ad-hoc signed: coming from it, Accessibility has to be granted once more (Settings, General, **Grant access** clears the old entry and asks afresh). After every update expect Gatekeeper to ask as it did the first time, because no release is notarized, and unlocking with a tap has to be switched on again, which asks for the password: the new version cannot read the one that the old version saved, so it removes it and switches unlocking off.
 
 ## Permissions and privacy
 
 - **The network, for one question.** Once a day Knurl asks GitHub for the number of its newest version, so it can tell you when an update is out. Every copy asks in the same words: the question holds nothing about you, your Mac or the version you run. GitHub does see the address it comes from, as any site you open does. Nothing is downloaded and nothing is installed. A switch in Settings, General turns the daily question off, and then Knurl asks only when you tell it to. Nothing else in Knurl uses the network: there is no analytics and no account, and nothing is uploaded.
 - **Accessibility** (System Settings, Privacy & Security, Accessibility) is asked for three things: to keep a click in a corner from also clicking whatever is under the pointer, to send media keys and keyboard shortcuts, and to type the password when unlocking with a tap is on.
-- **Nothing else.** The edge sliders, both mute actions, Open App and Run Shortcut need no permission. What a shortcut itself may do is decided in the Shortcuts app, not by Knurl.
+- **Control of a player** (Privacy & Security, Automation) is what lets an edge scrub. macOS asks for it once for each player, and only when you press that player's Connect button in Settings. As a slide begins, Knurl asks the player three things: where it is in the track, how long the track is, and whether it is playing. After that it only tells it where to go. It never asks for a title, an artist or a picture, and it keeps nothing of what it hears.
+- **Nothing else.** The sliders for volume, brightness and the keyboard backlight, both mute actions, Open App and Run Shortcut need no permission. What a shortcut itself may do is decided in the Shortcuts app, not by Knurl.
 - **The motion sensor** is switched on only while taps beside the trackpad are on, and off while the screen sleeps. With unlocking on, it stays on for two minutes after the screen goes dark at the lock screen, unless Knurl has already typed the password there and the Mac is still locked. What it reads goes through the detector and is gone: nothing is stored. Vibration beside a keyboard can give away what is typed, which is why. The developer build can write samples to a file when asked, and keeps a journal of the taps it heard; that code is left out of the app you download.
 - **What is kept.** Your settings, in macOS's own preferences, with four flags beside them: that Knurl switched the motion sensor on, so it can switch it off again after a crash; that the password was typed and the Mac has not been seen unlocked since, so it is not typed again; that the last unlock failed, so Settings can say so; and that Knurl removed a password it could not read, so Settings can say that too. What the update check last heard: the newest version's number, when GitHub gave it and when Knurl last asked. Your login password, in your keychain, only while unlocking with a tap is on.
 
@@ -161,6 +163,7 @@ MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit
                           v
                      GestureRouter
                           |--> SystemLevels   volume, display brightness, keyboard backlight
+                          |--> Players        a media player's playhead
                           |--> Actions        what a corner does
                           |--> HUD            the on-screen meter and corner label
                           '--> Haptics        the trackpad's actuator
@@ -180,7 +183,7 @@ Version 0.1.0, and early. Knurl has been built and used on one Mac so far: a Mac
 
 - **Private frameworks.** Touches, haptics, display brightness, the keyboard backlight and the overlay in front of the lock screen come from frameworks Apple does not document. Knurl therefore cannot go on the Mac App Store, and a macOS update may break it.
 - **Not notarized, not sandboxed.** Releases from 0.2.0 on are signed with the project's own certificate, not one of Apple's. 0.1.0 is ad-hoc signed.
-- **Not proven yet:** brightness on a monitor that is not Apple's, the look on macOS 14 and 15, and Intel Macs.
+- **Not proven yet:** scrubbing with a real player, brightness on a monitor that is not Apple's, the look on macOS 14 and 15, and Intel Macs.
 - **Not new.** BetterTouchTool offers edge-slide gestures among much else. Knurl is a small, focused take on the idea.
 
 [Limitations](docs/limitations.md) has the full list, and what still needs a real hand or a real device.

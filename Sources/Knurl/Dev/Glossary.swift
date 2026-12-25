@@ -43,7 +43,7 @@ enum Glossary {
         var id: String { title }
     }
 
-    static let sections: [Section] = [places, gestures, beside, feedback, updates, problems, internals, field, field2, field3]
+    static let sections: [Section] = [places, gestures, scrubbing, beside, feedback, updates, problems, internals, field, field2, field3]
     static let notes: [Note] = [firstChecks, reporting, motion]
 
     private static let engine = EngineConfig()
@@ -92,7 +92,7 @@ enum Glossary {
         title: "Gestures",
         blurb: "What a finger does, and what the app calls it.",
         terms: [
-            Term(name: "Edge slide", alsoSaid: ["swipe along the edge", "slider", "scrub"],
+            Term(name: "Edge slide", alsoSaid: ["swipe along the edge", "slider"],
                  meaning: "One finger landing in an edge zone and moving along it, which turns that edge into a slider.",
                  whereToLook: "Settings, Gestures: choose what each edge controls."),
             Term(name: "Activation", alsoSaid: ["kicking in", "the gesture starting"],
@@ -151,12 +151,42 @@ enum Glossary {
                  whereToLook: "The fit page counts them: \"1 of \(HandFit.strokesNeeded)\"."),
         ])
 
+    private static let scrubbing = Section(
+        title: "Scrubbing",
+        blurb: "An edge that moves the playback position of a media player. Every distance here is a choice of feel.",
+        terms: [
+            Term(name: "Scrubbing", alsoSaid: ["seeking", "skipping through", "moving along the track", "playback position"],
+                 meaning: "Moving the playhead of a media player with a slide along an edge that is set to the playback position. No edge is until you set one.",
+                 whereToLook: "Settings, Gestures: choose Playback Position for an edge."),
+            Term(name: "Playhead", alsoSaid: ["where it is in the song", "the position", "the progress bar"],
+                 meaning: "Where a player is in its track. Knurl asks for it once, as the slide begins, and works it out from there, so the meter shows where the player was sent and not what it says.",
+                 whereToLook: "The level meter while an edge scrubs: how far the track has got, over how long it is."),
+            Term(name: "Player", alsoSaid: ["media player", "music app"],
+                 meaning: "An app whose playhead Knurl can move: Music, Spotify, TV, QuickTime Player and VLC. A video in a browser is not one.",
+                 whereToLook: "Settings, Gestures, Playback. Players.swift in KnurlCore has a row for each."),
+            Term(name: "Which player", alsoSaid: ["automatic", "pinned player"],
+                 meaning: "Decided as each slide begins: the player picked in Settings and no other; or, with Automatic, the one in front, playing or paused; or else one that plays behind what is in front. One that is paused behind another app is left alone.",
+                 whereToLook: "Settings, Gestures, Playback: Player. Debug console, Log: \"slide → playback position of\"."),
+            Term(name: "Connect", alsoSaid: ["allow", "the Automation permission"],
+                 meaning: "Having macOS ask, once for each player, whether Knurl may control it. Only the Connect button does that. A slide never does: on a player that is not connected it moves nothing, and the overlay says where to connect it.",
+                 whereToLook: "Settings, Gestures, Playback. System Settings, Privacy & Security, Automation."),
+            Term(name: "Fine and coarse", alsoSaid: ["speed-sensitive", "acceleration", "how far it jumps"],
+                 meaning: "How far a slide goes depends on how fast the finger is. At \(n(ScrubFeel.slow)) mm a second or slower each millimetre is worth \(n(ScrubFeel.fine)) s in any track. From \(n(ScrubFeel.fast)) mm a second on, the whole edge is worth the reach. Between the two it passes smoothly from one to the other.",
+                 whereToLook: "Settings, Feel: Sensitivity multiplies both.",
+                 askFor: "\"Finer when I go slowly\", \"a fast slide should start sooner\"."),
+            Term(name: "Reach", alsoSaid: ["how far a fast slide gets"],
+                 meaning: "How much of a track one fast slide along the whole edge covers: all of it up to \(n(ScrubFeel.whole)) s, and of a longer one the square root of \(n(ScrubFeel.whole)) times its length, which is \(Playhead.text(ScrubFeel.reach(of: 2400))) of a 40-minute episode and \(Playhead.text(ScrubFeel.reach(of: 7200))) of a two-hour film.",
+                 askFor: "\"A fast slide should get me further in a film\"."),
+            Term(name: "Finger slack", alsoSaid: ["the music stutters under a resting finger"],
+                 meaning: "A finger has to be \(n(ScrubSlide.slackMM)) mm from where it last counted before it counts as having moved. Without it a finger that rests would send the player back and forth."),
+        ])
+
     private static let feedback = Section(
         title: "Feedback",
         blurb: "What you see and feel while it works.",
         terms: [
             Term(name: "Level meter", alsoSaid: ["HUD", "overlay", "the bar", "the pill"],
-                 meaning: "The capsule that appears at the screen edge matching the trackpad edge and shows the level while you slide.",
+                 meaning: "The capsule that appears at the screen edge matching the trackpad edge and shows the level while you slide, or the time in the track while you scrub.",
                  whereToLook: "Settings, General: the level indicator switch. Debug console, Controls: HUD."),
             Term(name: "Stranded overlay", alsoSaid: ["the overlay did not come", "no overlay over full screen"],
                  meaning: "When a full-screen space closes while the overlay's window is hidden, macOS leaves that window on one space only. It still joins spaces made later and never again the ones that were already there, so the level meter and the toasts stopped showing over apps kept in full screen and went on showing on the desktop. Knurl asks macOS, each time the overlay is shown, whether its window is on the space in front, and makes a new one on the spot if it is not. A moment later it asks once more whether the overlay can be seen.",
@@ -303,7 +333,7 @@ enum Glossary {
                  meaning: "What the engine reports: slide began, slide changed, slide ended, corner triggered.",
                  whereToLook: "Debug console, Log."),
             Term(name: "Router",
-                 meaning: "The part that turns engine events into effects: system levels, corner actions, haptics and the meter.",
+                 meaning: "The part that turns engine events into effects: system levels, a player's playhead, corner actions, haptics and the meter.",
                  whereToLook: "GestureRouter.swift."),
             Term(name: "Click tap", alsoSaid: ["event tap"],
                  meaning: "A system hook that sees mouse clicks before apps do, used to swallow corner clicks; it needs Accessibility access.",
@@ -579,6 +609,7 @@ enum Glossary {
         - Mute Microphone, while nothing else is using the microphone. It has only ever been written back as it was.
         - An external monitor, if there is one: slide the brightness edge with the pointer on it. This path has never met a real monitor.
         - Edge slides. Right edge moves the volume, left the display brightness, top the keyboard backlight, and the level meter appears at the matching screen edge.
+        - Scrubbing. Set the bottom edge to Playback Position and press Connect beside a player that is open: macOS should ask, and the row should then read Connected. No question and a row that reads Refused would mean that macOS does not honour the entitlement of this build. Play something and slide: slowly, fast, resting in the middle, past both ends. The sound should follow and the meter should agree with the player's own time when you lift. Then with the player behind another app, paused and playing. `Knurl --players` says what each player answers, and `Knurl --nudge` sends one back five seconds and forward again.
         - Pointer hold. The pointer stays put while you slide.
         - Haptics. You can feel the begin, detent and limit ticks. Try other actuation IDs under Controls and note the numbers you prefer.
         - Corner taps, with tap to click switched on and switched off. Then corner clicks. A fast double tap must still count: if it does not, the two taps are being taken for one flickering contact.

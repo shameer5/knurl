@@ -8,11 +8,11 @@ import Foundation
 /// fastest and one in four was faster than 238. docs/how-it-works.md has a table of what they come to.
 public enum ScrubFeel {
     /// Seconds of track for each millimetre of a finger that moves at `slow` or slower.
-    static let fine = 0.5
+    public static let fine = 0.5
     /// In millimetres a second. From `fast` on, the whole edge is worth `reach`.
-    static let slow = 30.0, fast = 250.0
+    public static let slow = 30.0, fast = 250.0
     /// Up to this length, in seconds, a fast slide along the whole edge covers the whole track.
-    static let whole = 400.0
+    public static let whole = 400.0
 
     /// How much of a track a fast slide along the whole edge covers: all of a song, and of anything longer than
     /// `whole` the geometric mean of the two. That is 16 minutes of a 40-minute episode and 28 of a two-hour film.
@@ -120,7 +120,7 @@ public struct ScrubSlide {
     /// How far a finger has to be from where it last counted before it counts as having moved, in millimetres.
     /// The touches saved on 19 December 2026 hold eleven rests of a finger, and in the longest wander among them
     /// it went 0.51 mm. Without this a finger that holds still would make the music jump twice a second.
-    static let slackMM = 0.5
+    public static let slackMM = 0.5
 
     /// nil until the player has answered.
     public private(set) var playhead: Playhead?

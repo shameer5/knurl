@@ -214,7 +214,8 @@ if [[ "$SIGN_ID" == "-" ]]; then
     echo
     echo "Note: macOS ties the Accessibility permission to the code signature, and an ad-hoc signature changes"
     echo "with every build. After a rebuild, click Grant access in the app's settings: it clears the old entry and"
-    echo "asks again. Players have to be connected again too. A certificate named \"$LOCAL_ID\" in your keychain ends that; docs/development.md says how to make one."
+    echo "asks again. A certificate named \"$LOCAL_ID\" in your keychain ends that; docs/development.md says how to make one."
+    echo "Players have to be connected again after a rebuild too."
 else
     echo "Signed:        $SIGN_ID"
 fi

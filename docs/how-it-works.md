@@ -13,6 +13,7 @@ MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit
                           v
                      GestureRouter
                           |--> SystemLevels   volume, display brightness, keyboard backlight
+                          |--> Players        a media player's playhead
                           |--> Actions        what a corner does
                           |--> HUD            the on-screen meter and corner label
                           |--> TouchFeed      what the trackpad drawing shows
@@ -21,7 +22,7 @@ MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit
 
 1. `MultitouchBridge` asks the private MultitouchSupport framework for contact frames: the position, state and size of every finger on the trackpad, many times a second. A frame whose numbers make no sense is dropped whole.
 2. `GestureEngine` in `KnurlCore` decides what those frames mean. It is pure: frames and timestamps go in, events come out, so the tests replay synthetic touches without a trackpad. One of them feeds it random fingers while the settings change underneath and checks that every slide begins once, ends once and was earned. Asked for it, the engine also names the corner that waits for its second tap. That is not an event, because nothing has happened yet.
-3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, runs corner actions, drives the HUD and fires haptics, and it tells the trackpad drawing which edge and which corner to light through `TouchFeed`. The fingers on the drawing come from the bridge itself.
+3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, moves a player's playhead through `Players`, runs corner actions, drives the HUD and fires haptics, and it tells the trackpad drawing which edge and which corner to light through `TouchFeed`. The fingers on the drawing come from the bridge itself.
 4. A click tap (`ClickTap`, a `CGEventTap`) lets the engine swallow clicks that land in an active corner. The tap needs Accessibility, and so does sending media keys and shortcuts.
 
 `SystemLevels` reaches each level its own way: CoreAudio for volume, the private DisplayServices framework for the brightness of Apple's displays, DDC/CI through IOKit's private IOAVService calls for other monitors, and the private CoreBrightness framework for the keyboard backlight. The HUD needs a private one for a single thing, to show in front of the lock screen: SkyLight, an app's side of the window server.
@@ -50,10 +51,60 @@ Every number in them was measured, on one MacBook Air (13-inch, M4) lying on a d
 - `HandFit` in `KnurlCore` watches raw frames for slides along an edge and turns three of them into an edge width and a palm cut-off.
 - `DDCMessage` in `KnurlCore` builds and checks the bytes a monitor is sent and answers with.
 - `TickGate` in `KnurlCore` decides when a slide ticks: once for each tenth it crosses and once on reaching either end.
+- `Player` in `KnurlCore` is the table of media players an edge can scrub through, `ScrubScene` picks one, and `ScrubSlide` decides how far a slide goes and when the player is told. [Scrubbing](#scrubbing) has their rules.
 - `ShortcutsApp` lists and runs shortcuts through `/usr/bin/shortcuts`.
 - `Unlock` keeps the login password in the keychain and types it at the lock screen. When Knurl opens with unlocking on, and when three taps find a password that cannot be read, it removes one that another copy of Knurl saved and switches unlocking off. `SavedPassword` in `KnurlCore` decides whether another copy saved it: only if the keychain refuses it (`errSecAuthFailed`) and says that it is unlocked. It also decides what Settings says of a password that cannot be read: that none is saved, that this copy cannot read it, or that the keychain is locked. Settings looks when its Gestures page opens and each time Knurl comes back to the front. [Unlocking with a tap](unlock.md) covers it.
 - `LockScreenSpace` holds the overlay in front of the lock screen. [While the Mac is locked](#while-the-mac-is-locked) covers it.
 - `Updater` asks GitHub once a day for the newest version's number, and `UpdateCheck` in `KnurlCore` decides what the answer means: which version is newer, when to ask again, and when Knurl may still say it is up to date. A pre-release is never offered.
+
+## Scrubbing
+
+An edge can be set to the playback position instead of a level. A slide along it then moves the playhead of a media player. No edge does until you set one to it.
+
+Knurl reaches a player with Apple events, which is what AppleScript uses, and a player says in its scripting dictionary what may be asked of it. `Player` in `KnurlCore` holds one row for each of the five that Knurl knows, Music, Spotify, TV, QuickTime Player and VLC: which properties hold the position, the length and the state, and of what type they are. Another player is another row.
+
+### Which player a slide moves
+
+This is decided once, as the slide begins. The players are asked in this order, and no further than needed:
+
+1. The player picked in Settings, if one is, and no other.
+2. If none is picked, the app in front, if it is one of the five and has something loaded, playing or paused.
+3. Otherwise one that plays behind what is in front. Those that make sound on this Mac are asked first, then every other one that is open, because one that plays on a speaker in another room makes no sound here. If two of them play, it is the one that comes first in the list above.
+
+A player that is paused behind another app is left alone, since nothing would show that it moved. Something without a length, such as a radio station, cannot be scrubbed.
+
+When there is no player to move, the overlay says so: that there is nothing to scrub, that the player picked in Settings is not open, or which one has to be connected first. It asks for that only when the player is the picked one, the one in front, or one that is making sound.
+
+### How far a slide goes
+
+By how fast the finger moves. A slow finger moves the playhead half a second for each millimetre, in a song and in a film alike, to go back over a few words. A fast one covers a stretch that grows with the track: all of a song in one slide along the whole edge, and of anything longer than 400 seconds the square root of 400 times its length, in seconds. The two speeds are 30 and 250 mm a second, with a smooth passage between them. On the bottom edge of a 13-inch MacBook Air that comes to:
+
+| Slide | Song, 3 minutes | Episode, 40 minutes | Film, 2 hours |
+|---|---|---|---|
+| A nudge, 5 mm in 0.4 s | 2.5 s | 2.5 s | 2.5 s |
+| Careful, 20 mm in 1 s | 10 s | 10 s | 10 s |
+| An ordinary stroke, 32 mm in 0.3 s | 43 s | 3 min | 5 min |
+| The whole edge in 4 s | 56 s | 1 min | 1 min |
+| The whole edge in half a second | 2 min 50 s | 15 min | 25 min |
+
+These numbers are a choice of feel. The speeds were set against 31 recorded strokes of one hand.
+
+- Sensitivity multiplies all of it. In absolute mode the place you touch is the place in the track, and neither the speed nor the sensitivity plays a part.
+- A finger has to move half a millimetre to count as having moved. The longest wander of a resting finger in the recordings was that long, and without this the music would jump under a finger that holds still.
+- A slide takes the playhead no nearer to the end than two seconds, or a tenth of a clip shorter than twenty, because at the end a player goes on to the next track. If the track plays to its end under a resting finger, the rest of that slide moves nothing: what plays then is another track.
+- The trackpad ticks as for a level: at every tenth of the track and at both ends.
+
+### What the player is asked and told
+
+- As the slide begins: how long the track is, where the playhead is, and whether it plays. After that Knurl does not ask again. It works out the rest from the finger and the clock, so what the overlay shows is where the player was sent.
+- While the finger moves: where to go, at most four times a second for Music, Spotify and TV, and ten times for QuickTime Player and VLC. The next place is sent only when the player has taken the last one, and it is always the newest.
+- When the finger lifts: the last place, unless it has been sent already. A slide that begins before that has arrived waits for it and starts from there.
+- What the finger did before the player had answered is not lost. It counts from where the player says it was, even if the finger has lifted by then.
+- A player has half a second to answer a question and is passed over after that. It has two seconds to go where it is sent, and the overlay follows the finger all the while. If it quits, closes the track or is taken away from Knurl in System Settings, the slide ends there.
+- Every event goes to a process that is running, by its number. One addressed to an app by name would open it. Only the Connect button in Settings opens a player, because macOS cannot ask about one that is not open.
+- No slide makes macOS ask for permission. An event to a player that was never connected comes back refused.
+- Spotify's dictionary gives a track's length in seconds and people report milliseconds. A length of ten thousand or more is taken for milliseconds, unless the playhead would then be past the end.
+- VLC counts in whole seconds, and by its source it drops an order to go to 0. A slide there goes back to the first second and no further.
 
 ## What keeps it from firing by accident
 
@@ -95,7 +146,7 @@ A corner tap also jolts the case, and a corner and a tap on the case can be set 
 
 ### While the Mac is locked
 
-A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes the level its edge is set to, which is volume, brightness or the keyboard backlight.
+A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes the level its edge is set to, which is volume, brightness or the keyboard backlight, or it moves the playhead of a player you connected. If there is none to move, the overlay says only that there is nothing to scrub and names no player.
 
 The overlay shows there too: the level meter while an edge is slid, and the label of those four actions, also when it says why one could not run. It is drawn in front of the lock screen, where whoever stands at the Mac sees it, so nothing else of Knurl's is. Any other label stays behind the lock screen, on the desktop.
 
@@ -116,7 +167,8 @@ Once the display is dark the motion sensor is off and a tap on the case is not h
 | Edge width | How wide the strip along each edge is | 8 mm |
 | Corner size | The side length of the corner zones | 13 mm |
 | Palm cut-off | A touch longer than this is taken for a palm and ignored | 22 mm |
-| Sensitivity | How much of the range a full-length slide covers | 1.00×, all of it |
+| Sensitivity | How much of the range a full-length slide covers, and how far a slide scrubs | 1.00×, all of it |
 | Activation distance | How far a finger must travel along the edge before the slide takes over | 3 mm |
-| Slide mode | Relative (grab anywhere, the level moves by how far you slide) or absolute (where you touch is the level) | Relative |
+| Slide mode | Relative (grab anywhere, the level moves by how far you slide) or absolute (where you touch is the level, or the place in the track) | Relative |
+| Player | Which player an edge scrubs through: the one the rules above pick, or always the same one | Automatic |
 | Corner taps | Single or double | Double |

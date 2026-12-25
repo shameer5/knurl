@@ -39,6 +39,8 @@ While a slide runs, a meter appears at the screen edge that matches the trackpad
 
 At the lock screen both are drawn the same way. What belongs at the middle of the bottom edge sits higher there, to clear the account's picture and the password field.
 
+On an edge set to the playback position the fill is the place in the track, and two times stand where the number was: how far it has got, and smaller under it how long the track is. An upright meter is wider for a track of an hour or more, because its times are. When there is nothing to scrub, a label at that edge says why, in the form of a corner's.
+
 ## The icon
 
 The icon is the trackpad with its right edge lit, drawn in code by `Scripts/make-icon.swift`. The ridges on the lit edge are a knurl, the grip cut around a knob, which is where the name comes from.
