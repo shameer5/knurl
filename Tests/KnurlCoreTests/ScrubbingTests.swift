@@ -545,6 +545,72 @@ private struct Hand {
     }
 }
 
+/// Fingers, tracks and players at random, driven as strictly as a slide can be: one message is under way at a time,
+/// and after a wait nobody comes back before its time is up or the finger has moved or lifted.
+@Suite struct RandomSlides {
+    @Test func everySlideEndsWhereTheFingerLeftIt() throws {
+        var sent = 0, faults: [String] = []
+        for seed in 1...3000 {
+            var random = RandomTouches.Generator(state: UInt64(seed) &* 7919)
+            let player = Player.all.randomElement(using: &random)!
+            let length = pow(10, Double.random(in: 0...4.2, using: &random))
+            let start = try reading(.random(in: 0...length, using: &random), of: length, playing: .random(using: &random))
+            let sensitivity = Double.random(in: KnurlSettings.Limits.sensitivity, using: &random)
+            let answers = Double.random(in: 0...0.5, using: &random), lifts = Double.random(in: 0...2, using: &random)
+            var slide = ScrubSlide(edgeMM: 103.6, mode: .random(using: &random) ? .relative : .absolute, sensitivity: sensitivity, at: 0)
+            var time = 0.0, along = 0.0, speed = 0.0
+            var isAnswered = false, isLifted = false, isWaiting = false, isOver = false
+            var nextStep = Double.infinity, lastSent = -Double.infinity, lastMove = -Double.infinity
+            func fault(_ what: String) { faults.append("seed \(seed), \(player.id), \(length) s, at \(time): \(what)") }
+
+            while !isOver, time < 6 {
+                time += .random(in: 0.002...0.02, using: &random)
+                if !isAnswered, time >= answers {
+                    isAnswered = true
+                    slide.answered(start, by: player, at: time)
+                    if abs(along) * 103.6 > ScrubSlide.slackMM { lastMove = time }
+                    nextStep = time
+                }
+                if !isLifted {
+                    if Int.random(in: 0..<20, using: &random) == 0 { speed = .random(in: -6...6, using: &random) * .random(in: 0...1, using: &random) }
+                    let before = slide.playhead
+                    along += speed * 0.01
+                    _ = slide.moved(by: speed * 0.01, to: (0.5 + along).clamped(to: 0...1), at: time)
+                    if before != nil, slide.playhead != before { lastMove = time }
+                    if time >= lifts {
+                        isLifted = true
+                        slide.lifted()
+                    }
+                    if isWaiting, isLifted || lastMove == time { nextStep = time }
+                }
+                guard time >= nextStep else { continue }
+                switch slide.step(at: time) {
+                case let .send(place):
+                    sent += 1
+                    if !(0...length).contains(place) { fault("sent to \(place)") }
+                    if place != slide.playhead?.place(at: time) { fault("sent to \(place) and shown elsewhere") }
+                    if slide.playhead?.hasRunOut(at: time) != false { fault("sent though the track has run out") }
+                    if !isLifted, time < lastSent + player.interval - 1e-9 { fault("sent \(time - lastSent) s after the last") }
+                    lastSent = time
+                    isWaiting = false
+                    nextStep = time + .random(in: 0...0.3, using: &random)
+                case let .wait(seconds):
+                    if isLifted { fault("waits though the finger has lifted") }
+                    if seconds == nil, lastMove > lastSent, slide.playhead?.hasRunOut(at: time) != true { fault("waits for the finger with a place unsent") }
+                    isWaiting = true
+                    nextStep = time + (seconds ?? .infinity)
+                case .over:
+                    isOver = true
+                }
+            }
+            if !isOver { fault("not over") }
+            if lastMove > lastSent, slide.playhead?.hasRunOut(at: time) != true { fault("the last move was never sent") }
+        }
+        #expect(faults.isEmpty, "\(faults.count), such as \(faults.prefix(3))")
+        #expect(sent > 3000)
+    }
+}
+
 // MARK: Settings
 
 @Suite struct PlaybackSettings {
