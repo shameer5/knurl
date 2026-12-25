@@ -93,7 +93,20 @@ extension SelfTest {
         check("a meter there leaves with the lock screen, and is on the desktop from then on",
               raised && goes(panel) && comesIn(hud.window), "")
 
+        // Both panels show one model. With their views clear, this one can be asked what it draws: SwiftUI has layers in the
+        // view for whatever it shows, and none otherwise. A cached picture would not do, because it leaves glass out.
+        for window in [panel, hud.window] { window?.contentView?.alphaValue = 0 }
+        func draws() -> Bool { panel.contentView?.layer?.sublayers?.isEmpty == false }
         locked = true
+        unseen(meter)
+        hud.model.visible = true
+        let meterDrawn = comes(draws)
+        hud.model.content = .toast(corner: .topRight, symbol: "bell.fill", label: "Overlay check")
+        let labelLeftOut = comes { !draws() }
+        hud.model.visible = false
+        check("the panel in front of the lock screen draws the meter, and nothing that was not placed there",
+              meterDrawn && labelLeftOut, "the meter drawn \(meterDrawn), a label from elsewhere left out \(labelLeftOut)")
+
         unseen(meter)
         let again = comesIn(panel)
         notices.post(name: NSWorkspace.screensDidSleepNotification, object: nil)

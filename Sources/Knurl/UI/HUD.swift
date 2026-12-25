@@ -11,6 +11,10 @@ final class HUDModel: ObservableObject {
     }
 
     @Published var content: Content?
+    /// What may show in front of the lock screen, from when it was asked for there until it has gone. The panel there
+    /// draws nothing else, whatever `content` is. Where it belongs is asked again as it goes on: a slide can begin on a
+    /// dark display and light it.
+    @Published var contentAtLockScreen: Content?
     @Published var visible = false
     @Published var level = 0.0
     /// How far past an end the finger has pushed; stretches the meter like a rubber band.
@@ -35,11 +39,8 @@ final class HUD {
     /// In front of the lock screen the overlay has a second panel, in a space of its own, and the one on the desktop
     /// is left as it is. Made when one is first needed there, kept from then on, and nil if macOS would not have it.
     private lazy var lockScreen = makeSpace(makeLockScreenPanel())
-    /// The same, from when an overlay first shows there until it has gone.
+    /// The same, for as long as an overlay is there.
     private var raised: LockScreenSpace?
-    /// The overlay was asked for at the lock screen and may show there. Where it belongs is then asked again as it
-    /// goes on: a slide can begin on a dark display and light it.
-    private var isForLockScreen = false
 
     #if DEBUG
     /// For the self-test, which has to find these windows: the first to put it where it should not be.
@@ -113,7 +114,7 @@ final class HUD {
                 self.panel?.orderOut(nil)
                 self.raised?.takeDown()
                 self.raised = nil
-                self.isForLockScreen = false
+                self.model.contentAtLockScreen = nil
             }
             self.pendingHide = takeDown
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: takeDown)
@@ -126,18 +127,19 @@ final class HUD {
     /// lock screen the desktop is behind it, so one that may not show there, or that macOS will not have there, is
     /// not seen.
     private func place(_ content: HUDModel.Content, mayShowAtLockScreen fit: Bool) {
-        isForLockScreen = fit && isLocked()
-        if LockScreen.mayCarryOverlay(fit: fit, locked: isForLockScreen, accountOnScreen: Session.isOnScreen,
+        model.contentAtLockScreen = fit && isLocked() ? content : nil
+        if LockScreen.mayCarryOverlay(fit: fit, locked: model.contentAtLockScreen != nil, accountOnScreen: Session.isOnScreen,
                                       displayLit: !Session.displayIsAsleep) {
             if raise(content) { return }
-            isForLockScreen = false
+            model.contentAtLockScreen = nil
         }
-        raised?.hide()
+        raised?.takeDown()
+        raised = nil
         placeOnPointerScreen()
     }
 
     private func placeAgainAtLockScreen() {
-        guard isForLockScreen, let content = model.content else { return }
+        guard let content = model.contentAtLockScreen else { return }
         place(content, mayShowAtLockScreen: true)
     }
 
@@ -164,10 +166,11 @@ final class HUD {
     /// What was in front of the lock screen goes with it at once, and with the light behind it. If the overlay is
     /// not over yet, the rest of it is on the desktop.
     private func leaveLockScreen(because why: String) {
-        guard isForLockScreen else { return }
+        guard model.contentAtLockScreen != nil else { return }
         Log.add(.app, "lock screen overlay: taken away, \(why)")
-        isForLockScreen = false
-        raised?.hide()
+        model.contentAtLockScreen = nil
+        raised?.takeDown()
+        raised = nil
         placeOnPointerScreen()
     }
 
@@ -217,13 +220,13 @@ final class HUD {
         // second look, and once again before a label begins to fade, at 1.2 s.
         for delay in [0.4, 0.8] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, model.visible, isForLockScreen else { return }
+                guard let self, model.visible, model.contentAtLockScreen != nil else { return }
                 noteAtLockScreen("\(delay) s later")
                 placeAgainAtLockScreen()
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            guard let self, model.visible, !isForLockScreen, let panel, panel.isVisible else { return }
+            guard let self, model.visible, model.contentAtLockScreen == nil, let panel, panel.isVisible else { return }
             let (drawn, here) = (panel.occlusionState.contains(.visible), panel.isOnActiveSpace)
             note("overlay \(drawn && here ? "seen" : "not seen") (macOS: drawn \(drawn), on the space in front \(here))"
                 + (mayRemake ? "" : ", made again"))
@@ -258,12 +261,12 @@ final class HUD {
         Log.add(.app, "lock screen overlay: \(moment), the Mac is locked, display \(Session.displayIsAsleep ? "dark" : "lit"), "
             + "this account \(Session.isOnScreen ? "has" : "does not have") the screen, "
             + (raised.map { "in front of the lock screen: \($0.report)" }
-                ?? (isForLockScreen ? "not in front of the lock screen yet" : "left behind the lock screen")))
+                ?? (model.contentAtLockScreen != nil ? "not in front of the lock screen yet" : "left behind the lock screen")))
         #endif
     }
 
     /// One transparent, click-through panel covering the screen; the SwiftUI content positions itself inside it.
-    private func makePanel() -> NSPanel {
+    private func makePanel(atLockScreen: Bool = false) -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -273,7 +276,7 @@ final class HUD {
         panel.isReleasedWhenClosed = false
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        let host = NSHostingView(rootView: HUDRootView(model: model))
+        let host = NSHostingView(rootView: HUDRootView(model: model, isAtLockScreen: atLockScreen))
         host.sizingOptions = []
         panel.contentView = host
         return panel
@@ -282,7 +285,7 @@ final class HUD {
     /// The same panel for the space in front of the lock screen, and on no other. Several projects that do this also
     /// let it be seen before a login, which the second line does. Whether a lock screen asks for that was not tried.
     private func makeLockScreenPanel() -> NSPanel {
-        let panel = makePanel()
+        let panel = makePanel(atLockScreen: true)
         panel.collectionBehavior.remove(.canJoinAllSpaces)
         panel.canBecomeVisibleWithoutLogin = true
         return panel
@@ -291,11 +294,12 @@ final class HUD {
 
 struct HUDRootView: View {
     @ObservedObject var model: HUDModel
+    var isAtLockScreen = false
 
     var body: some View {
         ZStack(alignment: alignment) {
             Color.clear
-            if model.visible, let content = model.content {
+            if model.visible, let content = model.content, !isAtLockScreen || content == model.contentAtLockScreen {
                 Group {
                     switch content {
                     case let .meter(target, edge):

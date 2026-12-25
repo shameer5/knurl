@@ -95,16 +95,12 @@ final class LockScreenSpace {
         return true
     }
 
-    /// Takes everything in the space off the screen at once. The window stays ordered in: nothing shows it.
-    func hide() {
+    /// Hiding the space takes the window off the screen at once. Ordering it out alone would take a moment.
+    func takeDown() {
         queue.sync {
             _ = SkyLight.hide?(connection, [id] as CFArray)
             end.schedule(deadline: .distantFuture)
         }
-    }
-
-    func takeDown() {
-        hide()
         window.orderOut(nil)
     }
 }
