@@ -371,8 +371,10 @@ final class Unlocker: ObservableObject {
             return
         }
         guard AXIsProcessTrusted() else {
+            // Not noted as a failed try. Settings asks for the access for as long as it is missing, and once it is
+            // granted the note would blame a password that was never typed.
             Log.add(.action, "unlock: needs Accessibility access")
-            return note(failed: true)
+            return
         }
         guard let password = LoginPassword.read(), !password.isEmpty else {
             // Not noted as a failed try. Settings names what is in the way for as long as it is there, and once a
