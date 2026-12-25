@@ -270,6 +270,14 @@ extension SettingsRootView {
                                     hovered: .constant(nil), pending: .constant(nil), choose: { _, _ in }, taps: PalmTapFeed(),
                                     unlocker: Unlocker(defaults: marks))
             },
+            // And while the keychain that holds the password is locked.
+            Snapshot.Spec("settings-palm-keychain-locked", size: CGSize(width: windowSize.width - 340, height: 1100)) {
+                let settings = SettingsStore.preview()
+                (settings.settings.palmTaps, settings.settings.palmUnlock) = (true, true)
+                return GesturesPane(store: settings, permissions: .preview(accessibility: true), shortcuts: .preview([]),
+                                    hovered: .constant(nil), pending: .constant(nil), choose: { _, _ in }, taps: PalmTapFeed(),
+                                    unlocker: Unlocker(defaults: RememberedSettings()), obstacle: .locked)
+            },
             Snapshot.Spec("settings-unlock-sheet", size: CGSize(width: 440, height: 280)) {
                 UnlockSheet(done: { _ in }, save: { _ in true }).background(Theme.Palette.background)
             },

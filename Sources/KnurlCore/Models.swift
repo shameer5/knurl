@@ -428,4 +428,23 @@ public enum SavedPassword {
     public static func isAnotherCopys(status: Int32, keychainUnlocked: Bool?) -> Bool {
         status == refused && keychainUnlocked == true
     }
+
+    /// `errSecItemNotFound`: there is none.
+    private static let notFound: Int32 = -25300
+
+    /// What keeps this copy of Knurl from reading the password. Settings has words for each.
+    public enum Obstacle: Sendable {
+        /// None is saved.
+        case missing
+        /// The keychain is unlocked and does not give it. The way out is to enter it again.
+        case unreadable
+        /// The keychain is locked. The password may well be good, so nobody is told to enter it again.
+        case locked
+    }
+
+    /// - Parameter keychainUnlocked: nil if the keychain would not say, which counts as locked here as well.
+    public static func obstacle(status: Int32, keychainUnlocked: Bool?) -> Obstacle {
+        if status == notFound { return .missing }
+        return keychainUnlocked == true ? .unreadable : .locked
+    }
 }

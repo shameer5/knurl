@@ -1,6 +1,17 @@
 import KnurlCore
 import SwiftUI
 
+extension SavedPassword.Obstacle {
+    /// What Settings says under the switch for unlocking.
+    var words: String {
+        switch self {
+        case .missing: "No password is saved. Switch this off and on to enter it again."
+        case .unreadable: "This copy of Knurl cannot read the saved password. Switch this off and on to enter it again."
+        case .locked: "Knurl cannot read the saved password while the keychain is locked. Unlock it in Keychain Access and leave this on."
+        }
+    }
+}
+
 extension SettingsRootView {
     /// Every edge, corner and tap on the case with what it does, each in a pop-up menu.
     struct GesturesPane: View {
@@ -14,8 +25,8 @@ extension SettingsRootView {
         @ObservedObject var taps: PalmTapFeed
         @ObservedObject var unlocker = Unlocker.shared
         @State private var askingForPassword = false
-        /// Whether the saved password can be read by this copy of the app. Looked up when the pane appears.
-        @State private var passwordReadable = true
+        /// What keeps this copy of the app from reading the saved password. Only its pictures open with something.
+        @State var obstacle: SavedPassword.Obstacle?
 
         var body: some View {
             Form {
@@ -61,15 +72,19 @@ extension SettingsRootView {
                 UnlockSheet { saved in
                     askingForPassword = false
                     guard saved else { return }
-                    passwordReadable = true
+                    obstacle = nil
                     unlocker.startOver()
                     store.settings.palmUnlock = true
                 }
             }
-            .onAppear {
-                // Only the real settings have a keychain item behind them; a preview's are made up.
-                if store === SettingsStore.shared, store.settings.palmUnlock { passwordReadable = LoginPassword.read() != nil }
-            }
+            .onAppear(perform: lookForPassword)
+            // Back from unlocking the keychain.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in lookForPassword() }
+        }
+
+        private func lookForPassword() {
+            // Only the real settings have a keychain item behind them; a preview's are made up.
+            if store === SettingsStore.shared, store.settings.palmUnlock { obstacle = LoginPassword.obstacle() }
         }
 
         // MARK: Palm rests
@@ -139,9 +154,7 @@ extension SettingsRootView {
             if store.settings.palmUnlock, !permissions.accessibility {
                 return "Typing the password needs Accessibility access. Grant it under General."
             }
-            if store.settings.palmUnlock, !passwordReadable {
-                return "This copy of Knurl cannot read the saved password. Switch this off and on to enter it again."
-            }
+            if store.settings.palmUnlock, let obstacle { return obstacle.words }
             if store.settings.palmUnlock, unlocker.lastFailed {
                 return "The last try did not unlock this Mac. If the password has changed, switch this off and on to enter it again."
             }

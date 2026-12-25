@@ -663,6 +663,24 @@ enum SelfTest {
                 print("SKIP  removing a password another build saved: the security tool would not make one")
             }
 
+            // What Settings finds in the way of the password. No check locks a keychain, so what it finds then is left
+            // to the unit tests, and here is only what it says of it.
+            LoginPassword.save(word, in: service)
+            let nothing = LoginPassword.obstacle(in: service)
+            LoginPassword.forget(in: service)
+            let gone = LoginPassword.obstacle(in: service)
+            check("Settings finds nothing in the way of a password that this copy saved", nothing == nil, "\(nothing.map { "\($0)" } ?? "")")
+            check("where none is saved it says that, and not that one cannot be read", gone == .missing, "\(gone.map { "\($0)" } ?? "nothing in the way")")
+            if savedByAnotherProgram() {
+                let theirs = LoginPassword.obstacle(in: service)
+                LoginPassword.forget(in: service)
+                check("of one that another build saved it says that this copy cannot read it", theirs == .unreadable, "\(theirs.map { "\($0)" } ?? "nothing in the way")")
+            } else {
+                print("SKIP  what Settings says of a password another build saved: the security tool would not make one")
+            }
+            check("only of a password in a locked keychain it does not say to enter it again",
+                  [.missing, .unreadable, .locked].map { (obstacle: SavedPassword.Obstacle) in obstacle.words.contains("enter it again") } == [true, true, false])
+
             // The password is checked when it is typed into Settings. Nothing here asks this Mac about anybody's
             // real password: a user this Mac does not have stands in for a record that is missing, and made-up
             // answers stand in for the Mac's own.

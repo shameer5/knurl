@@ -149,6 +149,14 @@ enum LoginPassword {
         return !isSaved(in: service)
     }
 
+    /// What keeps this copy of Knurl from reading the password, for Settings to say. nil if nothing does.
+    static func obstacle(in service: String = service) -> SavedPassword.Obstacle? {
+        // Asked on both sides of the read here as well: whoever is told to enter the password again throws this one away.
+        let before = isUnlocked(service), answer = ask(for: service), after = isUnlocked(service)
+        guard answer.password == nil else { return nil }
+        return SavedPassword.obstacle(status: answer.status, keychainUnlocked: before == after ? after : nil)
+    }
+
     /// Whether the keychain that holds the password is unlocked. nil if there is none, or if it does not say.
     private static func isUnlocked(_ service: String) -> Bool? {
         let keychain = Legacy.self as any SilentKeychain.Type
@@ -367,8 +375,9 @@ final class Unlocker: ObservableObject {
             return note(failed: true)
         }
         guard let password = LoginPassword.read(), !password.isEmpty else {
+            // Not noted as a failed try. Settings names what is in the way for as long as it is there, and once a
+            // locked keychain is open again the note would blame a password that was never typed.
             Log.add(.action, "unlock: no password that this copy of Knurl can read")
-            note(failed: true)
             return removeUnreadable()
         }
         busy = true

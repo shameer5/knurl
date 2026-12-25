@@ -34,3 +34,31 @@ import Testing
         }
     }
 }
+
+// What is in the way when the password cannot be read, for Settings to say. Told to enter it again, somebody throws
+// away the one that is saved. So that is said only of one this copy cannot read from a keychain known to be unlocked.
+@Suite struct WhatKeepsASavedPasswordFromBeingRead {
+    /// Every answer but "there is none": refused, two that would have to ask, no keychain to be had, read but no
+    /// text, and a number nobody expects.
+    static let answers: [Int32] = [-25293, -25308, -25315, -25291, 0, 1]
+
+    // The number is the one another copy's password gets, and this copy's own may well be in there.
+    @Test(arguments: answers) func inALockedKeychainItIsTheLock(_ status: Int32) {
+        #expect(SavedPassword.obstacle(status: status, keychainUnlocked: false) == .locked)
+    }
+
+    @Test(arguments: answers) func aKeychainThatWillNotSayCountsAsLockedHereToo(_ status: Int32) {
+        #expect(SavedPassword.obstacle(status: status, keychainUnlocked: nil) == .locked)
+    }
+
+    @Test(arguments: answers) func inAnUnlockedKeychainItIsThePassword(_ status: Int32) {
+        #expect(SavedPassword.obstacle(status: status, keychainUnlocked: true) == .unreadable)
+    }
+
+    // errSecItemNotFound. There is no item then whose keychain could be asked, so that is usually nil.
+    @Test func whereNoneIsSavedThatIsAllThereIsToSay() {
+        for unlocked in [nil, true, false] {
+            #expect(SavedPassword.obstacle(status: -25300, keychainUnlocked: unlocked) == .missing)
+        }
+    }
+}
