@@ -47,20 +47,16 @@ extension SettingsRootView {
                     Text("Slide a finger along an edge to change its level.")
                 }
 
-                if store.settings.scrubs { playback }
+                if store.settings.scrubs {
+                    playback
+                    if !players.takingKeys.isEmpty { otherVideo }
+                }
 
                 Section {
                     ForEach(PadCorner.allCases, id: \.self) { corner in
                         rows(for: .corner(corner)) { label(.corner(corner), isOn: store.settings[corner] != .none) }
                     }
-                    if needsAccess {
-                        LabeledContent {
-                            Button("Grant access…") { permissions.requestAccessibility() }
-                        } label: {
-                            Label("Some of these need Accessibility access", systemImage: "lock.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    if needsAccess { grantRow("Some of these need Accessibility access") }
                 } header: {
                     Text("Corners")
                 } footer: {
@@ -127,7 +123,19 @@ extension SettingsRootView {
         /// nil is Automatic, which a player that has left this Mac falls back to.
         private var pinned: PlayerList.Row? { players.rows.first { $0.id == store.settings.playbackPlayer } }
 
-        private func caption(_ text: String) -> some View { Text(text).font(.subheadline).foregroundStyle(.secondary) }
+        /// An app's name after its icon, with a caption under it.
+        private func label(_ id: String, _ name: String, _ caption: String?) -> some View {
+            Label {
+                // The caption goes under the name. As a second line of the row it would go under the icon.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                    if let caption { Text(caption).font(.subheadline).foregroundStyle(.secondary) }
+                }
+            } icon: {
+                // As wide as the drawings beside the other rows, so that the names stand in one line.
+                if let icon = Apps.icon(of: id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18).frame(width: 22) }
+            }
+        }
 
         /// A player and where Knurl stands with it.
         private func row(_ row: PlayerList.Row) -> some View {
@@ -149,21 +157,35 @@ extension SettingsRootView {
                     EmptyView()
                 }
             } label: {
-                Label {
-                    // The caption goes under the name. As a second line of the row it would go under the icon.
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.name)
-                        switch row.standing {
-                        case .notOpen: caption("Not open. Connect opens it.")
-                        case .refused: caption("Refused. Switch it on there, under Knurl.")
-                        case .notAsked, .allowed, nil: EmptyView()
-                        }
-                    }
-                } icon: {
-                    // As wide as the drawings beside the other rows, so that the names stand in one line.
-                    if let icon = Apps.icon(of: row.id) { Image(nsImage: icon).resizable().frame(width: 18, height: 18).frame(width: 22) }
+                switch row.standing {
+                case .notOpen: label(row.id, row.name, "Not open. Connect opens it.")
+                case .refused: label(row.id, row.name, "Refused. Switch it on there, under Knurl.")
+                case .notAsked, .allowed, nil: label(row.id, row.name, nil)
                 }
             }
+        }
+
+        // MARK: Video in other apps
+
+        /// The apps that are moved with their own seek keys, with a switch for each. A pinned player leaves them no slide.
+        private var otherVideo: some View {
+            Section {
+                ForEach(players.takingKeys) { app in
+                    let name = Apps.name(of: app.id) ?? app.id
+                    Toggle(isOn: Binding(get: { store.settings.seekKeyApps.contains(app.id) },
+                                         set: { if $0 { store.settings.seekKeyApps.insert(app.id) } else { store.settings.seekKeyApps.remove(app.id) } })) {
+                        label(app.id, name, "Knurl presses \(name)'s own seek keys. Nobody has tried it in \(name) yet.")
+                    }
+                }
+                if !store.settings.seekKeyApps.isEmpty, !permissions.accessibility { grantRow("Pressing keys needs Accessibility access") }
+            } header: {
+                Text("Video in other apps")
+            } footer: {
+                Text("These apps do not say where their video is. While one plays in the app in front, a slide presses that app's "
+                     + "own left and right arrow keys, one step at a time. Before each step Knurl asks the app what kind of thing "
+                     + "has the keyboard, and presses nothing in a text field or when it cannot tell.")
+            }
+            .disabled(pinned != nil)
         }
 
         // MARK: Palm rests
@@ -253,6 +275,14 @@ extension SettingsRootView {
 
         private var needsAccess: Bool {
             !permissions.accessibility && liveSlots.contains { kind(of: $0).needsAccessibility }
+        }
+
+        private func grantRow(_ why: String) -> some View {
+            LabeledContent {
+                Button("Grant access…") { permissions.requestAccessibility() }
+            } label: {
+                Label(why, systemImage: "lock.fill").foregroundStyle(.secondary)
+            }
         }
 
         /// The zone's name beside a small drawing of where it is. Pointing at it marks the zone on the big drawing.

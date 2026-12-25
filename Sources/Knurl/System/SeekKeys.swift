@@ -19,6 +19,9 @@ protocol SeekKeyboard {
 extension SeekKeys {
     /// The real one, but for the self-test.
     static var keyboard: SeekKeyboard = RealSeekKeyboard()
+
+    /// The apps with seek keys that are on this Mac, in the table's order.
+    static var installed: [SeekKeys] { all.filter { Apps.url(of: $0.id) != nil } }
 }
 
 struct RealSeekKeyboard: SeekKeyboard {

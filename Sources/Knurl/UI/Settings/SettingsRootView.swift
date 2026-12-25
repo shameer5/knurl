@@ -223,7 +223,7 @@ extension SettingsRootView {
         func spec(_ name: String, tab: Tab = .gestures, accessibility: Bool = true,
                   touches: [RawTouch] = [], slide: TouchFeed.Slide? = nil, corners: [PadCorner: CornerLight] = [:],
                   pending: PendingChoice? = nil, height: CGFloat? = nil,
-                  taps: @escaping @autoclosure () -> PalmTapFeed = PalmTapFeed(), players: [Players.Standing] = [], update: UpdateCheck.Standing = .upToDate,
+                  taps: @escaping @autoclosure () -> PalmTapFeed = PalmTapFeed(), players: [Players.Standing] = [], takingKeys: ArraySlice<SeekKeys> = [], update: UpdateCheck.Standing = .upToDate,
                   _ change: @escaping (inout KnurlSettings) -> Void = { _ in }) -> Snapshot.Spec {
             Snapshot.Spec(name, size: CGSize(width: windowSize.width, height: height ?? windowSize.height)) {
                 var settings = KnurlSettings()
@@ -231,7 +231,7 @@ extension SettingsRootView {
                 return SettingsRootView(store: .preview(settings), feed: .preview(touches: touches, slide: slide, corners: corners),
                                         permissions: .preview(accessibility: accessibility),
                                         shortcuts: .preview(["Morning Routine", "Start Focus", "Toggle Dark Mode"]),
-                                        players: PlayerList(zip(Player.all, players).map { .init($0, standing: $1) }, isFixed: true),
+                                        players: PlayerList(zip(Player.all, players).map { .init($0, standing: $1) }, takingKeys: Array(takingKeys), isFixed: true),
                                         taps: taps(), updater: .preview(update), tab: tab, pending: pending)
             }
         }
@@ -264,7 +264,20 @@ extension SettingsRootView {
             spec("settings-scrub-none") { $0.bottomEdge = .playback },
             spec("settings-scrub-live", touches: [finger(x: 0.52, y: 0.03)], slide: .init(edge: .bottom, target: .playback, level: 0.37, seconds: 83),
                  players: [.notOpen, .allowed, .notOpen, .notOpen]) { $0.bottomEdge = .playback },
-            // Taller than the window, to show the section the real one scrolls to.
+            // Taller than the window, to show the section the real one scrolls to. The apps are Safari, Chrome, Arc and Dia.
+            spec("settings-seek-keys", height: 1000, players: [.notOpen, .allowed, .notOpen, .notOpen], takingKeys: SeekKeys.all.prefix(4)) {
+                $0.bottomEdge = .playback
+                $0.seekKeyApps = ["com.apple.Safari"]
+            },
+            spec("settings-seek-keys-locked", accessibility: false, height: 1000, players: [.notOpen, .allowed, .notOpen, .notOpen], takingKeys: SeekKeys.all.prefix(4)) {
+                $0.bottomEdge = .playback
+                $0.seekKeyApps = ["com.apple.Safari"]
+            },
+            spec("settings-seek-keys-pinned", height: 1000, players: [.notOpen, .allowed, .notOpen, .notOpen], takingKeys: SeekKeys.all.prefix(4)) {
+                $0.bottomEdge = .playback
+                $0.playbackPlayer = "com.spotify.client"
+                $0.seekKeyApps = ["com.apple.Safari"]
+            },
             spec("settings-palm-off", height: 900),
             spec("settings-palm-on", height: 1100, taps: PalmTapFeed(knocks: [2.6, 3.4, 2.9], outcome: .tap(.triple))) {
                 $0.palmTaps = true

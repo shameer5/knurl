@@ -293,7 +293,7 @@ enum Players {
 
 /// The players on this Mac and where Knurl stands with each, for Settings. Main thread only.
 final class PlayerList: ObservableObject {
-    static let shared = PlayerList(Players.installed.map { Row($0) })
+    static let shared = PlayerList(Players.installed.map { Row($0) }, takingKeys: SeekKeys.installed)
 
     struct Row: Equatable, Identifiable {
         let player: Player
@@ -310,13 +310,16 @@ final class PlayerList: ObservableObject {
     }
 
     @Published private(set) var rows: [Row]
+    /// The apps on this Mac that are moved with their own seek keys.
+    @Published private(set) var takingKeys: [SeekKeys]
     /// The one whose Connect button was pressed, until macOS has its answer.
     @Published private(set) var connecting: String?
     private let isFixed: Bool
 
     /// A fixed list asks nobody anything, for previews and snapshots.
-    init(_ rows: [Row], isFixed: Bool = false) {
+    init(_ rows: [Row], takingKeys: [SeekKeys] = [], isFixed: Bool = false) {
         self.rows = rows
+        self.takingKeys = takingKeys
         self.isFixed = isFixed
     }
 
@@ -324,8 +327,11 @@ final class PlayerList: ObservableObject {
     func refresh() {
         guard !isFixed else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let rows = Players.installed.map { Row($0, standing: Players.standing(with: $0)) }
-            DispatchQueue.main.async { if rows != self.rows { self.rows = rows } }
+            let rows = Players.installed.map { Row($0, standing: Players.standing(with: $0)) }, takingKeys = SeekKeys.installed
+            DispatchQueue.main.async {
+                if rows != self.rows { self.rows = rows }
+                if takingKeys != self.takingKeys { self.takingKeys = takingKeys }
+            }
         }
     }
 

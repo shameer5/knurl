@@ -242,6 +242,15 @@ extension SelfTest {
             print("SKIP  what has the keyboard on a page: " + (Session.isLocked ? "with the Mac locked no app says it" : "no Accessibility access"))
         }
 
+        // From an empty list, as for the players: an app that came to this Mac while Knurl was running has to turn up.
+        let list = PlayerList([])
+        list.refresh()
+        let patience = Date().addingTimeInterval(3)
+        while list.takingKeys.isEmpty, Date() < patience { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("Settings lists the apps on this Mac that take seek keys, each once and none switched on",
+              list.takingKeys.contains(safari) && list.takingKeys == SeekKeys.all.filter { Apps.url(of: $0.id) != nil } && KnurlSettings().seekKeyApps.isEmpty,
+              "\(list.takingKeys.count)")
+
         // The self-test is behind whatever app is in front. With this page in it a key would be right, were it in front.
         NSApp.setAccessibilityApplicationFocusedUIElement(MadeUpThing("AXWindow", nil, [thing("AXWebArea", nil, video())]).first("AXGroup"))
         let behind = RealSeekKeyboard().look(safari, in: me, allowed: [safari.id])

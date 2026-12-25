@@ -45,7 +45,8 @@ final class SettingsStore: ObservableObject {
     }
 }
 
-/// Accessibility access: needed to swallow corner clicks and to send keys and media keys. Main thread only.
+/// Accessibility access: needed to swallow corner clicks, to send keys and media keys, and to see what has the
+/// keyboard before a seek key is pressed. Main thread only.
 final class Permissions: ObservableObject {
     static let shared = Permissions(polling: true)
 
