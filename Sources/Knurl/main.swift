@@ -13,6 +13,7 @@ case "--listen": exit(TouchRecorder.listen(Array(arguments.dropFirst())))
 case "--motion": exit(MotionProbe.run(Array(arguments.dropFirst())))
 case "--players": exit(PlayerProbe.list())
 case "--nudge": exit(PlayerProbe.nudge(Array(arguments.dropFirst())))
+case "--focus": exit(PlayerProbe.focus(Array(arguments.dropFirst())))
 case "--glossary":
     print(Glossary.markdown)
     exit(0)
