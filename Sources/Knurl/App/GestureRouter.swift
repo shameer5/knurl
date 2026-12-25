@@ -114,6 +114,7 @@ final class GestureRouter {
         if target == .playback { return beginScrub(on: edge, at: time) }
         let level = SystemLevels.get(target)
         let muted = target == .volume && Audio.isMuted == true
+        scrub = nil
         active = ActiveSlide(edge: edge, target: target, level: level ?? 0, written: level ?? 0,
                              muted: muted, available: level != nil, ticks: TickGate(level: level ?? 0))
         Log.add(.action, "\(edge.title) slide → \(target.title), " + (level.map { "starting at \(percent($0))" } ?? "unavailable"))
@@ -192,6 +193,7 @@ final class GestureRouter {
         let pad = MultitouchBridge.shared.slideGeometry
         let usable = (edge.isVertical ? pad.heightMM : pad.widthMM) * EngineConfig().usableSpan
         let scrub = Scrub(edge: edge, slide: ScrubSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time))
+        active = nil
         self.scrub = scrub
         let pinned = settings.playbackPlayer
         Players.queue.async { [queue] in
@@ -203,7 +205,9 @@ final class GestureRouter {
                 case let .send(place):
                     guard Players.move(player, to: place) else { return queue.async { self.lost(player, scrub) } }
                 case let .wait(seconds?): _ = scrub.stirred.wait(timeout: .now() + seconds)
-                case .wait(nil): scrub.stirred.wait()
+                case .wait(nil):
+                    // A track that plays runs on under a finger that rests, and so does what is shown of it.
+                    if scrub.stirred.wait(timeout: .now() + 0.25) == .timedOut { queue.async { self.show(scrub) } }
                 case .over: return
                 }
             }
@@ -214,9 +218,18 @@ final class GestureRouter {
         scrub.slide.answered(reading, by: player, at: time)
         Log.add(.action, "\(scrub.edge.title) slide → playback position of \(player.id), "
             + "\(Playhead.text(reading.position)) of \(Playhead.text(reading.length)), \(reading.isPlaying ? "playing" : "paused")")
-        show(scrub, beginning: true)
-        // A quick flick can be over before the player has answered. It counts in full, and is shown for as long as any other.
-        if self.scrub === scrub { Haptics.tick(.begin) } else { DispatchQueue.main.async { HUD.shared.endMeter() } }
+        if self.scrub === scrub {
+            Haptics.tick(.begin)
+            show(scrub, beginning: true)
+        } else if self.scrub == nil, active == nil, settings.showHUD, let playhead = scrub.slide.playhead {
+            // A quick flick can be over before the player has answered. It counts in full, and is shown for as long as
+            // any other, unless the next slide has the overlay by now.
+            let edge = scrub.edge
+            DispatchQueue.main.async {
+                HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead)
+                HUD.shared.endMeter()
+            }
+        }
     }
 
     private func follow(_ scrub: Scrub, by delta: Double, to position: Double, at time: Double) {
@@ -230,14 +243,13 @@ final class GestureRouter {
     }
 
     private func show(_ scrub: Scrub, beginning: Bool = false) {
-        guard let playhead = scrub.slide.playhead else { return }
-        let edge = scrub.edge, overshoot = scrub.slide.overshoot, showHUD = settings.showHUD, isHeld = self.scrub === scrub
+        guard self.scrub === scrub, let playhead = scrub.slide.playhead else { return }
+        let edge = scrub.edge, overshoot = scrub.slide.overshoot, showHUD = settings.showHUD
+        let now = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async {
-            if showHUD, beginning { HUD.shared.beginScrub(edge: edge) }
-            if showHUD { HUD.shared.updateScrub(playhead: playhead, overshoot: overshoot) }
-            if isHeld {
-                TouchFeed.shared.slide = .init(edge: edge, target: .playback, level: playhead.share(at: ProcessInfo.processInfo.systemUptime))
-            }
+            if showHUD, beginning { HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead) }
+            if showHUD { HUD.shared.updateMeter(playhead: playhead, overshoot: overshoot) }
+            TouchFeed.shared.slide = .init(edge: edge, target: .playback, level: playhead.share(at: now), seconds: playhead.place(at: now))
         }
     }
 

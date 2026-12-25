@@ -173,6 +173,16 @@ extension SelfTest {
         check("a slide moves the player along with the finger, a few times a second, and leaves it where the overlay ended",
               (2...5).contains(told.count) && told == told.sorted() && abs((told.last ?? 0) - last) < 0.2 && last > 65,
               told.map { String(format: "%.1f", $0) }.joined(separator: ", ") + String(format: " s; the overlay ended at %.1f s", last))
+        // A finger that has rested for a while and moves on. Its new place must not wait for anybody to look again.
+        made.play(music, at: 60, of: 180, playing: true)
+        GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.2), .slideChanged(.bottom, delta: 0.05, position: 0.25)])
+        Thread.sleep(forTimeInterval: 0.6)
+        _ = made.heard
+        GestureRouter.shared.handle([.slideChanged(.bottom, delta: 0.05, position: 0.3)])
+        Thread.sleep(forTimeInterval: 0.04)
+        let atOnce = made.heard.count
+        GestureRouter.shared.handle([.slideEnded(.bottom)])
+        check("a finger that rested and moves on is followed at once", atOnce == 1 && orders().isEmpty, "")
         made.play(music, at: 60, of: 180, playing: true, takes: 0.05)
         slide(frames: 3, by: 0.1, pause: 0)
         check("a flick that is over before the player has answered arrives all the same, once", orders().count == 1, "")

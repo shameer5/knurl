@@ -10,6 +10,11 @@ final class TouchFeed: ObservableObject {
         var edge: PadEdge
         var target: EdgeTarget
         var level: Double
+        /// Where in the track a player is, for a slide that moves one.
+        var seconds: Double?
+
+        /// What the finger is changing, as a figure: a time in a track, or else a share in percent.
+        var figure: String { seconds.map(Playhead.text) ?? "\(Int((level * 100).rounded()))" }
     }
 
     /// Live touches. Only updated while at least one view is watching.

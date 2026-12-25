@@ -23,8 +23,8 @@ final class HUDModel: ObservableObject {
     @Published var overshoot = 0.0
     @Published var muted = false
     @Published var available = true
-    /// For a meter of the playback position. The track runs on while it is shown, so the meter reads the clock itself.
-    @Published var playhead: Playhead?
+    /// Where in which length a player is, in seconds, for a meter of the playback position.
+    @Published var track: MeterView.Track?
     /// Menu bar and Dock, so the HUD never sits under them.
     @Published var insets = EdgeInsets()
 }
@@ -86,6 +86,7 @@ final class HUD {
     /// `level` nil means the target cannot be controlled right now (no backlight, an HDMI audio output…).
     func beginMeter(target: EdgeTarget, edge: PadEdge, level: Double?, muted: Bool) {
         place(.meter(target: target, edge: edge), mayShowAtLockScreen: true)
+        model.track = nil
         model.level = level ?? 0
         model.overshoot = 0
         model.muted = muted
@@ -101,15 +102,18 @@ final class HUD {
         placeAgainAtLockScreen()
     }
 
-    func beginScrub(edge: PadEdge) {
-        beginMeter(target: .playback, edge: edge, level: 0, muted: false)
+    func beginMeter(target: EdgeTarget, edge: PadEdge, playhead: Playhead) {
+        beginMeter(target: target, edge: edge, level: 0, muted: false)
+        updateMeter(playhead: playhead, overshoot: 0)
     }
 
-    func updateScrub(playhead: Playhead, overshoot: Double) {
-        model.playhead = playhead
-        model.overshoot = overshoot
+    func updateMeter(playhead: Playhead, overshoot: Double) {
+        let now = ProcessInfo.processInfo.systemUptime
+        model.track = .init(place: playhead.place(at: now), length: playhead.length)
+        updateMeter(level: playhead.share(at: now), overshoot: overshoot, muted: false)
     }
 
+    /// Why a slide moves nothing, where its meter would have been.
     func note(_ label: String, symbol: String, edge: PadEdge) {
         placeOnPointerScreen()
         present(.note(edge: edge, symbol: symbol, label: label))
@@ -349,7 +353,7 @@ struct HUDRootView: View {
                     switch content {
                     case let .meter(target, edge):
                         MeterView(target: target, vertical: edge.isVertical, level: model.level,
-                                  overshoot: model.overshoot, muted: model.muted, available: model.available)
+                                  overshoot: model.overshoot, muted: model.muted, available: model.available, track: model.track)
                     case let .toast(_, symbol, label), let .note(_, symbol, label):
                         ToastView(symbol: symbol, label: label)
                     }
@@ -415,6 +419,12 @@ struct MeterView: View {
     var overshoot = 0.0
     var muted = false
     var available = true
+    var track: Track?
+
+    struct Track: Equatable {
+        /// In seconds.
+        var place: Double, length: Double
+    }
 
     static let long: CGFloat = 188
     static let short: CGFloat = 44
@@ -432,12 +442,19 @@ struct MeterView: View {
                     .mask { filled(.black) }
             }
         }
-        .frame(width: vertical ? Self.short : Self.long, height: vertical ? Self.long : Self.short)
+        .frame(width: vertical ? (hasHours ? 56 : Self.short) : Self.long, height: vertical ? Self.long : Self.short)
         .clipShape(shape)
         .hudSurface(in: shape)
         .scaleEffect(x: vertical ? 1 : stretch, y: vertical ? stretch : 1, anchor: stretchAnchor)
         .accessibilityElement()
-        .accessibilityLabel(available ? "\(target.title) \(Int((level * 100).rounded())) percent" : "\(target.title) unavailable")
+        .accessibilityLabel("\(target.title) " + (!available ? "unavailable" : track.map(spoken) ?? "\(Int((level * 100).rounded())) percent"))
+    }
+
+    private func spoken(_ track: Track) -> String {
+        func time(_ seconds: Double) -> String {
+            Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, fractionalPart: .hide(rounded: .down)))
+        }
+        return "\(time(track.place)) of \(time(track.length))"
     }
 
     /// `fill` over the part of the capsule that the level has reached.
@@ -469,9 +486,7 @@ struct MeterView: View {
     }
 
     @ViewBuilder private var labels: some View {
-        let number = Text(available ? "\(Int((level * 100).rounded()))" : "–")
-            .font(.system(.callout, design: .rounded).weight(.semibold))
-            .monospacedDigit()
+        let number = figures.monospacedDigit()
         let glyph = Image(systemName: symbol, variableValue: level)
             .font(.title3.weight(.semibold))
         if vertical {
@@ -488,6 +503,22 @@ struct MeterView: View {
                 number
             }
             .padding(.horizontal, 16)
+        }
+    }
+
+    /// A time with hours in it does not fit across an upright meter, so that one is drawn wider and its figures smaller.
+    private var hasHours: Bool { track.map { $0.length >= 3600 } ?? false }
+
+    /// The level, or the time gone with the whole time under it.
+    @ViewBuilder private var figures: some View {
+        if let track {
+            VStack(alignment: vertical ? .center : .trailing, spacing: 0) {
+                Text(Playhead.text(track.place))
+                    .font(.system(vertical && hasHours ? .caption : .callout, design: .rounded).weight(.semibold))
+                Text(Playhead.text(track.length)).font(.system(.caption, design: .rounded).weight(.medium)).opacity(0.65)
+            }
+        } else {
+            Text(available ? "\(Int((level * 100).rounded()))" : "–").font(.system(.callout, design: .rounded).weight(.semibold))
         }
     }
 }
@@ -513,19 +544,34 @@ struct ToastView: View {
 #if DEBUG
 extension HUD {
     static var snapshots: [Snapshot.Spec] {
-        func scene(_ content: HUDModel.Content, level: Double = 0.64, muted: Bool = false, available: Bool = true) -> some View {
+        func scene(_ content: HUDModel.Content, level: Double = 0.64, muted: Bool = false, available: Bool = true, track: MeterView.Track? = nil) -> some View {
             let model = HUDModel()
             model.content = content
             model.visible = true
             model.level = level
             model.muted = muted
             model.available = available
+            model.track = track
             return HUDRootView(model: model)
                 .background(LinearGradient(colors: [Color(red: 0.14, green: 0.2, blue: 0.33), Color(red: 0.6, green: 0.38, blue: 0.3)],
                                            startPoint: .topLeading, endPoint: .bottomTrailing))
         }
+        func scrub(_ edge: PadEdge, at place: Double, of length: Double) -> some View {
+            scene(.meter(target: .playback, edge: edge), level: place / length, track: .init(place: place, length: length))
+        }
         let size = CGSize(width: 480, height: 300)
         return [
+            Snapshot.Spec("hud-scrub-song", size: size) { scrub(.bottom, at: 83, of: 225) },
+            Snapshot.Spec("hud-scrub-song-start", size: size) { scrub(.bottom, at: 4, of: 225) },
+            Snapshot.Spec("hud-scrub-film", size: size) { scrub(.bottom, at: 5025, of: 7384) },
+            Snapshot.Spec("hud-scrub-upright", size: size) { scrub(.right, at: 83, of: 225) },
+            Snapshot.Spec("hud-scrub-upright-film", size: size) { scrub(.right, at: 5025, of: 7384) },
+            Snapshot.Spec("hud-scrub-nothing", size: size) {
+                scene(.note(edge: .bottom, symbol: EdgeTarget.playback.symbol, label: "Nothing to scrub"))
+            },
+            Snapshot.Spec("hud-scrub-connect", size: size) {
+                scene(.note(edge: .right, symbol: EdgeTarget.playback.symbol, label: "Connect Spotify in Settings"))
+            },
             Snapshot.Spec("hud-volume", size: size) { scene(.meter(target: .volume, edge: .right)) },
             Snapshot.Spec("hud-volume-low", size: size) { scene(.meter(target: .volume, edge: .right), level: 0.08) },
             Snapshot.Spec("hud-brightness", size: size) { scene(.meter(target: .brightness, edge: .left), level: 0.82) },

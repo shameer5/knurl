@@ -59,10 +59,10 @@ private struct Readout: View {
                 Text(slide.edge.title)
                 Spacer(minLength: 0)
                 Text(slide.target.title)
-                Text("\(Int((slide.level * 100).rounded()))")
+                Text(slide.figure)
                     .font(Theme.Typeface.readout)
                     .foregroundStyle(Theme.Palette.textPrimary)
-                    .frame(width: 26, alignment: .trailing)
+                    .frame(minWidth: 26, alignment: .trailing)
             } else {
                 Text(idle)
                 Spacer(minLength: 0)
@@ -105,7 +105,8 @@ enum DemoFinger {
         let along = forwards ? 0.24 + 0.52 * eased : 0.76 - 0.52 * eased
 
         // The level is the position along the edge, so the fill's end sits under the fingertip.
-        let slide = TouchFeed.Slide(edge: edge, target: settings[edge], level: along)
+        // An edge that scrubs has a made-up song of four minutes to scrub in.
+        let slide = TouchFeed.Slide(edge: edge, target: settings[edge], level: along, seconds: settings[edge] == .playback ? along * 240 : nil)
         guard local >= landAt, local < liftAt else { return Frame(readout: slide) }
 
         // The strip is drawn between the corners, so the fingertip is placed along the strip, not the whole edge.

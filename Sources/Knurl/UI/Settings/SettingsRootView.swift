@@ -170,7 +170,8 @@ extension SettingsRootView {
                 HStack(spacing: 6) {
                     Image(systemName: slide.target.symbol).font(Theme.Typeface.eyebrow)
                     Text(slide.target.title)
-                    value(String(format: "%3d %%", Int((slide.level * 100).rounded())))
+                    // Padded to the width of a full one, so that the line does not shift as the finger moves.
+                    value(slide.seconds == nil ? String(format: "%3d %%", Int((slide.level * 100).rounded())) : slide.figure)
                 }
                 .modifier(Hint())
             } else if contacts.count == 1, let nearest = nearestEdge(to: contacts[0]) {
