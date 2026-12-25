@@ -67,24 +67,40 @@ func store(_ records: [Record]) -> Data {
     return file
 }
 
-/// What a file `store` wrote holds: each record's name, its id, and its value without the length in front.
-/// Nothing else is read: one leaf, and the three kinds of value used here.
-func stored(in file: Data) -> [(name: String, id: String, value: Data)] {
+/// The records in a file `store` wrote. Nothing else is read: one leaf, and the three kinds of value used here.
+func stored(in file: Data) -> [Record] {
     guard file.count == 4 + 0x4000, file.subdata(in: 4..<8) == ascii("Bud1") else { fail("the .DS_Store is not one this script wrote") }
     var at = 4 + leafAt
-    func take(_ n: Int) -> [UInt8] { defer { at += n }; return [UInt8](file.subdata(in: at..<at + n)) }
+    func take(_ n: Int) -> Data {
+        guard n >= 0, at + n <= file.count else { fail("the .DS_Store is cut short") }
+        defer { at += n }
+        return file.subdata(in: at..<at + n)
+    }
     func number() -> Int { take(4).reduce(0) { $0 << 8 | Int($1) } }
     guard number() == 0 else { fail("the .DS_Store has more than one leaf") }
     return (0..<number()).map { _ in
-        let letters = take(2 * number())
+        let letters = [UInt8](take(2 * number()))
         let name = String(decoding: stride(from: 0, to: letters.count, by: 2).map { UInt16(letters[$0]) << 8 | UInt16(letters[$0 + 1]) }, as: UTF16.self)
         let id = String(decoding: take(4), as: UTF8.self), type = String(decoding: take(4), as: UTF8.self)
         switch type {
-        case "blob": return (name, id, Data(take(number())))
-        case "type", "long": return (name, id, Data(take(4)))
+        case "blob": return Record(name: name, id: id, type: type, value: blob(take(number())))
+        case "type", "long": return Record(name: name, id: id, type: type, value: take(4))
         default: fail("the .DS_Store holds a \(type) record, which this script does not write")
         }
     }
+}
+
+/// The property list in a blob, if that is what it holds.
+func list(_ value: Data) -> NSDictionary? {
+    (try? PropertyListSerialization.propertyList(from: Data(value.dropFirst(4)), format: nil)) as? NSDictionary
+}
+
+/// A property list's keys come out in another order from run to run, so two of them are the same when they
+/// say the same. Any other value has to be the same bytes.
+func same(_ a: Data, _ b: Data) -> Bool {
+    if a == b { return true }
+    guard let x = list(a), let y = list(b) else { return false }
+    return x == y
 }
 
 /// Seconds since 1904, which is how an alias counts time.
@@ -119,8 +135,9 @@ func alias(onVolumeAt root: URL, file: String) -> Data {
     return d
 }
 
-func write(to root: URL) {
-    var all = [
+/// The look as records, for one mounted volume: the picture is named by what that volume says of itself.
+func look(on root: URL) -> [Record] {
+    [
         // The window, with every bar off.
         Record(name: ".", id: "bwsp", type: "blob", value: blob(plist([
             "WindowBounds": "{{200, 120}, {\(content.width), \(content.height + titleBar)}}",
@@ -138,46 +155,53 @@ func write(to root: URL) {
             "labelOnBottom": true, "showIconPreview": false, "showItemInfo": false,
         ]))),
         Record(name: ".", id: "vSrn", type: "long", value: be32(1)),
-    ]
+    ] + places.map {
+        Record(name: $0.name, id: "Iloc", type: "blob", value: blob(be32($0.x) + be32($0.y) + Data([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0])))
+    }
+}
+
+func write(to root: URL) {
     for place in places {
         guard (try? root.appendingPathComponent(place.name).checkResourceIsReachable()) == true
                 || (try? FileManager.default.destinationOfSymbolicLink(atPath: root.appendingPathComponent(place.name).path)) != nil
         else { fail("no \(place.name) on the volume") }
-        all.append(Record(name: place.name, id: "Iloc", type: "blob",
-                          value: blob(be32(place.x) + be32(place.y) + Data([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0]))))
     }
+    let all = look(on: root)
     do { try store(all).write(to: root.appendingPathComponent(".DS_Store")) } catch { fail("cannot write the .DS_Store: \(error.localizedDescription)") }
     print("dmg-window: wrote \(all.count) records")
 }
 
-/// Reads the look back from a mounted image and asks the system to find the picture the way Finder will.
+/// Reads the look back from a mounted image. Record for record it has to be what `look` gives for that
+/// volume: nothing missing, nothing more, nothing changed. Then the system is asked to find the picture from
+/// the record, which is the one part of this that `write` has no hand in.
 func check(_ root: URL) {
     guard let file = try? Data(contentsOf: root.appendingPathComponent(".DS_Store")) else { fail("no .DS_Store on the volume") }
-    let found = stored(in: file)
-    let expected = ["bwsp", "icvl", "icvp", "vSrn"].map { ". \($0)" } + places.map { "\($0.name) Iloc" }
-    guard Set(found.map { "\($0.name) \($0.id)" }) == Set(expected), found.count == expected.count else {
-        fail("the .DS_Store holds \(found.map { "\($0.name) \($0.id)" }.sorted()), not \(expected.sorted())")
+    func label(_ record: Record) -> String { "\(record.name) \(record.id)" }
+    let found = stored(in: file), wanted = look(on: root)
+    guard found.map(label).sorted() == wanted.map(label).sorted() else {
+        fail("the .DS_Store holds \(found.map(label).sorted()), not \(wanted.map(label).sorted())")
     }
-    func dictionary(_ id: String) -> [String: Any] {
-        let value = found.first { $0.name == "." && $0.id == id }!.value
-        return (try? PropertyListSerialization.propertyList(from: value, format: nil)) as? [String: Any] ?? [:]
-    }
-    let bounds = "{{200, 120}, {\(content.width), \(content.height + titleBar)}}"
-    guard dictionary("bwsp")["WindowBounds"] as? String == bounds else { fail("the window is not \(content.width) by \(content.height)") }
-    for place in places {
-        let value = found.first { $0.name == place.name }!.value
-        guard value.prefix(8) == be32(place.x) + be32(place.y) else { fail("\(place.name) is not at \(place.x), \(place.y)") }
+    for record in wanted {
+        let other = found.first { label($0) == label(record) }!
+        guard other.type == record.type, same(other.value, record.value) else { fail("\(label(record)) is not what this script writes for this volume") }
     }
     // Deprecated with the rest of the Carbon Alias Manager, and still the system's one way to read an alias
     // record, which is what the view holds. make-dmg.sh runs this with warnings off.
-    guard let record = dictionary("icvp")["backgroundImageAlias"] as? Data,
+    guard let record = list(found.first { label($0) == ". icvp" }!.value)?["backgroundImageAlias"] as? Data,
           let bookmark = CFURLCreateBookmarkDataFromAliasRecord(nil, record as CFData)?.takeRetainedValue() else { fail("the view names no picture the system can read") }
     var stale = false
     guard let resolved = try? URL(resolvingBookmarkData: bookmark as Data, options: [.withoutUI, .withoutMounting],
                                   relativeTo: nil, bookmarkDataIsStale: &stale) else { fail("the system cannot find the picture the view names") }
-    let wanted = root.appendingPathComponent(picture).resolvingSymlinksInPath().path
-    guard resolved.resolvingSymlinksInPath().path == wanted else { fail("the view's picture is \(resolved.path), not \(wanted)") }
-    print("dmg-window: \(content.width) by \(content.height), \(places.map { "\($0.name) at \($0.x), \($0.y)" }.joined(separator: ", ")), and the system finds the picture")
+    let here = root.appendingPathComponent(picture).resolvingSymlinksInPath().path
+    var finds = "the system finds the picture"
+    if resolved.resolvingSymlinksInPath().path != here {
+        // An alias knows its volume by name. While another volume of that name is mounted, an earlier image of
+        // this app for one, the system is led to the picture on that one, whichever of the two is asked about.
+        guard let name = try? root.resourceValues(forKeys: [.volumeNameKey]).volumeName, resolved.lastPathComponent == picture,
+              (try? resolved.resourceValues(forKeys: [.volumeNameKey]).volumeName) == name else { fail("the view's picture is \(resolved.path), not \(here)") }
+        finds = "the system is led to the picture on another mounted volume named \(name), at \(resolved.deletingLastPathComponent().path)"
+    }
+    print("dmg-window: \(content.width) by \(content.height), \(places.map { "\($0.name) at \($0.x), \($0.y)" }.joined(separator: ", ")), and \(finds)")
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
