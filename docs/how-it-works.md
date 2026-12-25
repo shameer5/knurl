@@ -110,7 +110,7 @@ These numbers are a choice of feel. The speeds were set against 31 recorded stro
 - Every event goes to a process that is running, by its number. One addressed to an app by name would open it. No slide opens a player and no check does. The Connect button in Settings opens one, because macOS cannot ask about one that is not open, and so does an Open App action that you set to it.
 - No slide makes macOS ask for permission. An event to a player that was never connected comes back refused.
 - Spotify's dictionary gives a track's length in seconds and people report milliseconds. A length of ten thousand or more is taken for milliseconds, unless the playhead would then be past the end.
-- VLC counts in whole seconds, and by its source it drops an order to go to 0. A slide there goes back to the first second and no further.
+- VLC counts in whole seconds, and by its source it drops an order to go to 0. A slide there goes back to the first second and no further. It goes to the nearest whole second, so a slide stops a whole second short of the end there, however short the clip.
 
 ### Video in other apps
 
@@ -126,7 +126,7 @@ A paused video is not moved, and neither is one that the app does not keep the d
 
 #### What keeps a key out of the wrong place
 
-An arrow key moves the caret in what somebody is writing, a slider, the choice in a list. So Knurl looks at all of this as the slide begins and again before every single key. If one thing is not as it should be, no key is pressed, the slide is over, and the overlay says why.
+An arrow key moves the caret in what somebody is writing, a slider, the choice in a list. So Knurl looks at all of this as the slide begins and again before every single key, and the key goes out within a twentieth of a second of that look or the look is taken again. If one thing is not as it should be, no key is pressed, the slide is over, and the overlay says why.
 
 - The Mac is not locked, and the screen is this account's. Keys at a lock screen go to the password field.
 - The app is the one in front, and its switch is on.
@@ -165,7 +165,7 @@ These numbers are a choice of feel too.
 
 #### What the app is asked and sent
 
-- What kind of thing has the keyboard, whether it says so itself, and whether its text or the selection in it could be set. What kinds of things it is in, out to the window, and what kinds the first eight things in it are. What kind of thing the caret stands in, and whether that takes text. If the app names nothing, where its window is and what kind of thing is in the middle of it, because that makes a Chromium browser look at its page. Never a title, a text, a value or an address.
+- What kind of thing the app itself is, and what kind of thing has the keyboard in it. Whether that says so itself, whether its text or the selection in it could be set, and whether it is part of something that can be written in. What kinds of things it is in, out to the window, and what kinds the first eight things in it are. What kind of thing the caret stands in, and whether that takes text. If the app names nothing, where its window is and what kind of thing is in the middle of it, because that makes a Chromium browser look at its page. Never a title, a text, a value or an address.
 - It has half a second for all of these together. No app is asked but the one in front, and only if its switch is on and a video plays in it.
 - A browser that is asked begins to keep a description of its pages, the one it keeps for VoiceOver, and that is some work for it. When it stops is up to the browser.
 - The key goes down and up again, in the process that was asked and in no other, without any modifier.
