@@ -17,11 +17,11 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - Other open-source readers of this sensor report that some Macs want administrator rights for it. Knurl does not ask for them, and says in Settings that the sensor did not answer.
 - **Open App** hides the app when it is already in front. There is no open-only setting yet. Which app comes forward after hiding is macOS's choice, as after Command-H: it was measured to be the next window down, not always the app you came from.
 - **Brightness on a monitor that is not Apple's** needs an Apple-silicon Mac and works with one external display connected. With two or more it stays off, because nothing yet says which connection belongs to which screen. Many televisions, and screens behind some docks and adapters, do not answer DDC/CI at all; then the built-in display, if the Mac has one, is changed instead.
-- **Scrubbing** works with Music, Spotify, TV, QuickTime Player and VLC, because those let another app move their playhead.
+- **Scrubbing** is written for Music, Spotify, TV, QuickTime Player and VLC, because those let another app move their playhead.
   - A video in a browser, Podcasts and IINA are out of its reach. The private framework behind macOS's own Now Playing controls has answered nobody but Apple's apps since macOS 15.4, and no public way to move whatever is playing was found.
   - Something with no length, such as a radio station, has nothing to scrub.
-  - The player is asked where it is once, as the slide begins. If it plays faster or slower than normal, or something else moves it in the middle of a slide, the overlay shows the place that Knurl worked out and not the player's own.
-  - Knurl tells one track from the next by its length and by nothing else. If the next one comes on in the middle of a slide and is as long, to the second, it is taken for the same and moved.
+  - The player is asked where it is once, as the slide begins. If it plays faster or slower than normal, or something else moves it in the middle of a slide, the overlay shows the place that Knurl worked out and not the player's own. A pause is noticed, up to a quarter of a second late.
+  - Knurl tells one track from the next by its length and by nothing else. If the next one comes on in the middle of a slide and is as long, to the second, it is taken for the same and moved. So is any that comes on in the moment between the player's last answer and the order.
   - macOS says whether Knurl may control a player only while that player is open. Of a closed one Settings can say no more than that it is not open.
 - **Mute Microphone** uses the microphone's own mute switch. A microphone without one cannot be muted, and nothing on screen shows that the microphone is still muted later.
 - **Run Shortcut** shows the shortcut's name as soon as it starts. A second label appears only if the shortcut fails.
@@ -46,7 +46,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 - **Scrubbing with a real player.** No slide has moved the playhead of any player yet, and macOS has never been made to ask about one. What was seen: the events are the ones that AppleScript sends for the same words; the dictionaries of Music, Spotify, TV and QuickTime Player on one Mac with macOS 26.5 have every property that Knurl uses, of the type it expects; and a made-up player inside the self-test answers and is moved. What that leaves open:
   - whether each of the five answers and goes where it is sent, and how often it can be told. Four times a second for Music, Spotify and TV, and ten times for QuickTime Player and VLC, are guesses;
   - VLC altogether. It was not on that Mac, and what Knurl knows of it comes from the source of VLC 3.0;
-  - whether Spotify gives a track's length in seconds, as its dictionary says, or in milliseconds, as people report. The code is written to read either;
+  - whether Spotify gives a track's length in seconds, as its dictionary says, or in milliseconds, as people report. The code is written to read either, but for a track shorter than ten seconds: one of 9.5 s given in milliseconds is read as one of more than two and a half hours;
   - whether macOS asks when Connect is pressed, and whether it honours the entitlement of an app that is signed ad-hoc. The answer it gives without asking is the same with the entitlement and without it;
   - what the rows in Settings say after an update, and after Knurl has been switched off for a player in System Settings;
   - whether a player that hangs is given up in time. The waits are macOS's to keep, and it does not keep them towards one's own process, which is where they were tried;

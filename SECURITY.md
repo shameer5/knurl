@@ -15,7 +15,7 @@ Only the latest release is supported.
 - Knurl showing anything in front of the lock screen but the level meter of an edge slide and the labels of those four actions, among them the two that say why one could not run, or a window of its taking a click or a key there.
 - Anything from the motion sensor or the trackpad leaving the Mac, or being stored by the app you download. The developer build records both to files when asked. Without being asked it keeps a journal of the taps it heard and, while the Mac is locked, of the edge or corner a touch came down in and what a slide did; that is what it is for.
 - A gesture or a setting that makes Knurl run something its owner did not choose.
-- Knurl asking a player for anything but where it is in its track, how long the track is and whether it plays, telling it anything but where to go, opening one without a press of its Connect button, or controlling an app that is not one of the five players in its table.
+- Knurl asking a player for anything but where it is in its track, how long the track is and whether it plays, telling it anything but where to go, opening one that you did not ask for with its Connect button or an Open App action of your own, or controlling an app that is not one of the five players in its table.
 - The update check sending anything but its one fixed question, asking anyone but GitHub, opening an address taken from the answer, or downloading or running anything.
 
 ## What is by design
