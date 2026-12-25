@@ -21,7 +21,7 @@ MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit
 
 1. `MultitouchBridge` asks the private MultitouchSupport framework for contact frames: the position, state and size of every finger on the trackpad, many times a second. A frame whose numbers make no sense is dropped whole.
 2. `GestureEngine` in `KnurlCore` decides what those frames mean. It is pure: frames and timestamps go in, events come out, so the tests replay synthetic touches without a trackpad. One of them feeds it random fingers while the settings change underneath and checks that every slide begins once, ends once and was earned. Asked for it, the engine also names the corner that waits for its second tap. That is not an event, because nothing has happened yet.
-3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, runs corner actions, drives the HUD and fires haptics, and it tells the trackpad drawing what to show through `TouchFeed`.
+3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, runs corner actions, drives the HUD and fires haptics, and it tells the trackpad drawing which edge and which corner to light through `TouchFeed`. The fingers on the drawing come from the bridge itself.
 4. A click tap (`ClickTap`, a `CGEventTap`) lets the engine swallow clicks that land in an active corner. The tap needs Accessibility, and so does sending media keys and shortcuts.
 
 `SystemLevels` reaches each level its own way: CoreAudio for volume, the private DisplayServices framework for the brightness of Apple's displays, DDC/CI through IOKit's private IOAVService calls for other monitors, and the private CoreBrightness framework for the keyboard backlight.
@@ -72,7 +72,7 @@ A corner tap has to land and lift inside the corner, alone, quickly and without 
 
 With Corner taps set to double, the first tap arms its corner and a second one in the same corner, counted within 0.45 s, fires it. A tap in another corner arms that one instead. For 0.4 s after a corner has fired no tap counts. With Corner taps set to single a corner fires at once and is never armed.
 
-The trackpad drawing in Settings and in the tour shows both. An armed corner has a faint light in it for as long as a second tap would still count, and a corner that fires blooms and fades. A corner with nothing set for it is not armed, does not fire and does not light.
+The trackpad drawing in Settings and in the tour shows both. An armed corner has a faint light in it for as long as a second tap would still count, and a corner that fires blooms and fades. A corner with nothing set for it is not armed, does not fire and does not light. There is one drawing for every trackpad: with two, it lights the corner that was tapped last.
 
 ### A tap beside the trackpad
 

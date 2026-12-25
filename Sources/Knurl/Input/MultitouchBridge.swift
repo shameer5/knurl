@@ -84,6 +84,9 @@ final class MultitouchBridge {
         let events = ask()
         if !events.isEmpty { onEvents?(events) }
         let now = ProcessInfo.processInfo.systemUptime
+        // ponytail: one armed corner for every trackpad, the one hit last. With two, a corner that waits on the
+        // other goes dark on the drawing, and its older wait can take the place of a bloom in the same corner.
+        // Tell of every trackpad's corner, and let only a later wait relight one, if two trackpads come to matter.
         let armed = lock.withLock { pads }.compactMap { $0.engine.armed(at: now) }.max { $0.until < $1.until }
         if armed != toldArmed {
             toldArmed = armed
