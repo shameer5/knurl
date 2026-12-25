@@ -27,7 +27,7 @@ jobs:
         run: swift --version
       - name: Unit tests
         run: ./Scripts/test.sh
-      # Fails if the release binary holds one of nine strings that only the developer tools carry. That is a
+      # Fails if the release binary holds one of twelve strings that only the developer tools carry. That is a
       # second look and no proof: CONTRIBUTING.md says what the search cannot see.
       - name: Release app
         run: ./Scripts/build-app.sh

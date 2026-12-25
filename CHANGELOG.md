@@ -17,7 +17,7 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 
 ### Changed
 
-- **One more permission, for scrubbing alone.** macOS asks once for each player whether Knurl may control it, when you press Connect in Settings and at no other time. Knurl asks a connected player where it is, how long the track is and whether it plays, and tells it where to go. It asks for no title, no artist and no picture. After an update players are expected to need connecting again, which has not been tried.
+- **One more permission, for scrubbing alone.** macOS asks once for each player whether Knurl may control it, when you press Connect in Settings and at no other time. Knurl asks a connected player where it is, how long the track is and whether it plays, and tells it where to go. It asks for no title, no artist and no picture. That permission goes by the app's signature, as Accessibility does, so with every release signed alike a connected player is meant to stay connected after an update, which nobody has seen yet.
 - **Every build carries one entitlement,** `com.apple.security.automation.apple-events`. Apple gives it as what lets an app with the hardened runtime ask whether it may control another.
 - **Knurl uses the network now, for that one question.** 0.1.0 had no network code at all. The question holds nothing about you, your Mac or the version you run. [Permissions and privacy](https://github.com/shameer5/knurl#permissions-and-privacy) says what is sent and what is kept.
 - **A copy of 0.1.0 cannot hear about this.** It has no update check, so the first version with one has to be fetched by hand.

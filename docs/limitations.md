@@ -62,7 +62,7 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - whether each of the five answers and goes where it is sent, and how often it can be told. Four times a second for Music, Spotify and TV, and ten times for QuickTime Player and VLC, are guesses;
   - VLC altogether. It was not on that Mac, and what Knurl knows of it comes from the source of VLC 3.0;
   - whether Spotify gives a track's length in seconds, as its dictionary says, or in milliseconds, as people report. The code is written to read either, but for a track shorter than ten seconds: one of 9.5 s given in milliseconds is read as one of more than two and a half hours;
-  - whether macOS asks when Connect is pressed, and whether it honours the entitlement of an app that is signed ad-hoc. The answer it gives without asking is the same with the entitlement and without it;
+  - whether macOS asks when Connect is pressed, and whether it honours the entitlement of an app that is signed ad-hoc or with a certificate that is not Apple's. The answer it gives without asking is the same with the entitlement and without it;
   - what the rows in Settings say after an update, and after Knurl has been switched off for a player in System Settings;
   - whether a player that hangs is given up in time. The waits are macOS's to keep, and it does not keep them towards one's own process, which is where they were tried;
   - what others report of these players and was not seen here. The first release of macOS 26 is said to have let no other app read a song that Music streams and that is not in the library, which would leave nothing to scrub, until 26.1 or 26.3. Spotify is said to give a wrong place while it fades one song into the next;
