@@ -22,7 +22,7 @@ A macOS menu-bar app. The edges of a MacBook trackpad are sliders, its corners a
 ```sh
 swift build                    # debug build, developer tools included
 ./Scripts/test.sh              # unit tests. Plain `swift test` cannot find Swift Testing without Xcode
-./Scripts/build-app.sh         # dist/Knurl.app. Fails if the binary holds one of nine strings only the developer tools carry
+./Scripts/build-app.sh         # dist/Knurl.app. Fails if the binary holds one of ten strings only the developer tools carry
 ./Scripts/build-app.sh --dev   # dist/Knurl Dev.app
 "dist/Knurl Dev.app/Contents/MacOS/Knurl" --selftest --quiet   # the checks that disturb nothing
 ```
