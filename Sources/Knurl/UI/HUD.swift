@@ -36,6 +36,7 @@ final class HUD {
 
     private let isLocked: () -> Bool
     private let isDark: () -> Bool
+    private let timeAsleep: () -> Double
     private let makeSpace: (NSWindow) -> LockScreenSpace?
     /// In front of the lock screen the overlay has a second panel, in a space of its own, and the one on the desktop
     /// is left as it is. Made when one is first needed there, kept from then on, and nil if macOS would not have it.
@@ -45,6 +46,8 @@ final class HUD {
     /// macOS has said that the display went dark, and not yet that it is lit. Its word is kept: at a lock screen of macOS
     /// 26.5.2, asked in the moment it said so, it still answered that the display was awake.
     private var saidDark = false
+    /// How long the Mac had slept in all when the overlay that is up was asked for.
+    private var asleepBefore = 0.0
 
     #if DEBUG
     /// For the self-test, which has to find these windows: the first to put it where it should not be.
@@ -52,12 +55,15 @@ final class HUD {
     var lockScreenSpace: LockScreenSpace? { lockScreen }
     #endif
 
-    /// The self-test says that the Mac is locked and its display dark when they are not, that macOS refuses the space
-    /// when it does not, and what macOS gives notice of, on a center of its own where nothing else hears it.
+    /// The self-test says that the Mac is locked and its display dark when they are not, that it has slept when it has
+    /// not, that macOS refuses the space when it does not, and what macOS gives notice of, on a center of its own where
+    /// nothing else hears it.
     init(isLocked: @escaping () -> Bool = { Session.isLocked }, isDark: @escaping () -> Bool = { Session.displayIsAsleep },
+         timeAsleep: @escaping () -> Double = { Session.timeAsleep },
          makeSpace: @escaping (NSWindow) -> LockScreenSpace? = { LockScreenSpace(holding: $0) }, notices: NotificationCenter? = nil) {
         self.isLocked = isLocked
         self.isDark = isDark
+        self.timeAsleep = timeAsleep
         self.makeSpace = makeSpace
         func watch(_ name: Notification.Name, in center: NotificationCenter = NSWorkspace.shared.notificationCenter,
                    _ change: @escaping (HUD) -> Void) {
@@ -107,6 +113,7 @@ final class HUD {
     private func present(_ content: HUDModel.Content) {
         pendingHide?.cancel()
         model.content = content
+        asleepBefore = timeAsleep()
         confirmSeen()
         guard !model.visible else { return }
         let animation: Animation = Theme.Motion.reduced ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.76)
@@ -147,9 +154,11 @@ final class HUD {
         placeOnPointerScreen()
     }
 
+    /// Not once the Mac has slept since the overlay was asked for. The notice of a sleep takes away what is up by then,
+    /// but a touch can still ask for one after it, and that one would be back with the light at the wake.
     private func placeAgainAtLockScreen() {
         guard let content = model.contentAtLockScreen else { return }
-        place(content, mayShowAtLockScreen: true)
+        place(content, mayShowAtLockScreen: timeAsleep() - asleepBefore < 0.5)
     }
 
     /// False if macOS would not have the overlay in front of the lock screen.

@@ -49,9 +49,9 @@ extension SelfTest {
         }
         func comesIn(_ window: NSWindow?) -> Bool { comes { place(window) != nil } }
         func goes(_ window: NSWindow?) -> Bool { comes { place(window) == nil } }
-        var (locked, dark) = (true, false)
+        var (locked, dark, asleep) = (true, false, 0.0)
         let notices = NotificationCenter()
-        let hud = HUD(isLocked: { locked }, isDark: { dark }, notices: notices)
+        let hud = HUD(isLocked: { locked }, isDark: { dark }, timeAsleep: { asleep }, notices: notices)
         /// The overlay is placed as ever, and taken for over before anything of it is drawn.
         func unseen(_ ask: () -> Void) { ask(); hud.model.visible = false }
         let meter = { hud.beginMeter(target: .volume, edge: .right, level: 0.5, muted: false) }
@@ -137,6 +137,18 @@ extension SelfTest {
         notices.post(name: NSWorkspace.willSleepNotification, object: nil)
         notices.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
         check("one that was up when the Mac went to sleep does not come back when it wakes", wentDark && staysAway(), "")
+
+        // A touch can still ask for one after macOS has said that the Mac is going to sleep. That one goes with the
+        // light, and it is the sleep that keeps it from coming back with the light.
+        notices.post(name: NSWorkspace.willSleepNotification, object: nil)
+        unseen(meter)
+        let askedLate = comesIn(panel)
+        notices.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        let wentWithTheLight = goes(panel)
+        asleep += 60
+        notices.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        check("nor does one that was asked for after macOS had said that the Mac was going to sleep",
+              askedLate && wentWithTheLight && staysAway(), "asked for \(askedLate), gone with the light \(wentWithTheLight)")
 
         dark = true
         unseen(meter)
