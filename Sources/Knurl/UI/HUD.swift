@@ -135,7 +135,7 @@ final class HUD {
             pendingHide?.cancel()
             withAnimation(Theme.Motion.reduced ? nil : Theme.Motion.snappy) { model.content = content }
         } else {
-            placeOnPointerScreen()
+            place(content, mayShowAtLockScreen: false)
             present(content)
         }
         if !fingerIsDown { hide(after: 0.9) }
