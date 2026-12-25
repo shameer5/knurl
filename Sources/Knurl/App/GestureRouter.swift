@@ -287,12 +287,16 @@ final class GestureRouter {
         func step() -> JogSlide.Step { queue.sync { scrub.jog.step(at: now()) } }
         func stop(_ why: KeyScene.Refusal) { queue.async { self.giveUp(scrub, .press(keys), because: why) } }
         guard let process = SeekKeys.keyboard.process(of: keys) else { return stop(.notInFront) }
+        /// The apps that get keys as Settings stand now. None do any more if Knurl was switched off, the edge given another
+        /// job or a player picked since the slide began.
+        func allowed() -> Set<String> {
+            queue.sync { settings.enabled && settings[scrub.edge] == .playback && settings.playbackPlayer == nil ? settings.seekKeyApps : [] }
+        }
         /// nil if a key may be pressed now. An app that does not say what has the keyboard is asked again for a while.
         func refusal() -> KeyScene.Refusal? {
             let asked = now()
             while true {
-                let allowed = queue.sync { settings.enabled ? settings.seekKeyApps : [] }
-                let why = SeekKeys.keyboard.look(keys, in: process, allowed: allowed).refusal(of: keys)
+                let why = SeekKeys.keyboard.look(keys, in: process, allowed: allowed()).refusal(of: keys)
                 guard why == .unknown, now() - asked < ScrubSlide.patience else { return why }
                 Thread.sleep(forTimeInterval: 0.1)
             }
@@ -305,7 +309,8 @@ final class GestureRouter {
             case let .wait(seconds): _ = scrub.stirred.wait(timeout: .now() + (seconds ?? 1))
             case .press:
                 if let why = refusal() { return stop(why) }
-                // The finger may have turned back while the app was asked, or be gone for too long by now.
+                // While the app was asked a switch may have gone off, and the finger turned back or been gone for too long.
+                guard allowed().contains(keys.id) else { return stop(.notSwitchedOn) }
                 guard case let .press(forward) = step() else { continue }
                 SeekKeys.keyboard.press(forward ? keys.forward : keys.back, in: process)
                 Players.video.pressed(in: process, at: now())
@@ -317,7 +322,7 @@ final class GestureRouter {
     private func pressed(forward: Bool, by scrub: Scrub, in keys: SeekKeys) {
         let tick = scrub.jog.pressed(forward: forward, at: ProcessInfo.processInfo.systemUptime)
         let edge = scrub.edge, told = keys.told(scrub.jog.net), isDown = self.scrub === scrub
-        Log.add(.action, "\(edge.title) slide → \((forward ? keys.forward : keys.back).label) in \(keys.id), \(told) in all")
+        Log.add(.action, "\(edge.title) slide → \((forward ? keys.forward : keys.back).label), \(told) in all")
         if isDown { Haptics.tick(tick == .limit ? .limit : .detent) }
         // Once the finger has gone the overlay may belong to the next slide.
         guard settings.showHUD, isDown || self.scrub == nil && active == nil else { return }

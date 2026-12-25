@@ -135,6 +135,7 @@ extension SelfTest {
         }
         func gaps(_ state: MadeUpKeyboard.State) -> [Double] { zip(state.keys.dropFirst(), state.keys).map { $0.time - $1.time } }
 
+        let quiet = Log.store.lines.last?.id ?? -1
         let there = Array(repeating: 0.5, count: 40), back = Array(repeating: -0.5, count: 40)
         let toAndFro = slide(there + back).state
         check("a slide over a video in the app in front presses that app's own keys, one for every 8 mm, there and back",
@@ -174,8 +175,22 @@ extension SelfTest {
             off.enabled = false
             GestureRouter.shared.apply(off)
         })
+        for (what, change) in [("the edge given another job under the finger", { $0.bottomEdge = .volume }),
+                               ("a player picked under the finger", { $0.playbackPlayer = Player.all[0].id })] as [(String, (inout KnurlSettings) -> Void)] {
+            expect(what, "→", "Nothing to scrub", slide(there, every: 0.02) { _ in
+                var other = settings
+                change(&other)
+                GestureRouter.shared.apply(other)
+            })
+        }
         state = .init(delay: 0.4)
         expect("a finger that turned back while the app was asked", "", nil, slide([6, -6], every: 0.3, over: state))
+        // The first answer comes after 0.4 s and the one for the first key after 0.8 s. The switch goes off in between.
+        expect("switched off while the app was asked", "", "Nothing to scrub", slide([32, 0, 0], every: 0.3, over: state) { _ in
+            var off = settings
+            off.seekKeyApps = []
+            GestureRouter.shared.apply(off)
+        })
         state = .init(isInFront: false)
         expect("another app in front by the time it is asked", "", "Nothing to scrub", slide([32], over: state))
         check("no key where it does not belong, and the overlay says why", wrongly.isEmpty, wrongly.joined(separator: "; "))
@@ -198,6 +213,9 @@ extension SelfTest {
         let pinned = slide([32])
         check("one that is not switched on is not even looked at, and none is while a player is pinned",
               [off, pinned].allSatisfy { $0.state.pressed.isEmpty && $0.state.looks + $0.state.lists == 0 } && off.note == "Nothing to scrub", "\(off.note ?? ""), \(pinned.note ?? "")")
+        let telling = Log.store.lines.filter { line in line.id > quiet && [safari.id, Apps.name(of: safari.id) ?? safari.id].contains(where: line.message.contains) }
+        check("the log says what a slide pressed, and not in which app", telling.isEmpty && Log.store.lines.contains { $0.id > quiet && $0.message.contains("→, ") },
+              telling.first?.message ?? "")
     }
 
     /// The seek keys, without an app and without a key.
