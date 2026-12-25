@@ -116,6 +116,10 @@ public enum ScrubChoice: Equatable, Sendable {
     case notOpen(Player)
     /// This one would have been it, and macOS does not let Knurl control it.
     case notConnected(Player)
+    /// The app in front cannot be asked. Its own seek keys are pressed.
+    case press(SeekKeys)
+    /// The app in front would have been it, and no video plays there.
+    case noVideo(SeekKeys)
     case nothing
 }
 
@@ -128,6 +132,10 @@ public struct ScrubScene: Equatable, Sendable {
     public var running: Set<String>
     /// The players that are making sound, as far as macOS says.
     public var sounding: Set<String>
+    /// The apps whose seek keys are switched on in Settings.
+    public var pressable: Set<String> = []
+    /// Whether a video plays in the app in front. Worth finding out only if there are `keysInFront`.
+    public var showsVideo = false
 
     public init(pinned: String? = nil, front: String?, running: Set<String>, sounding: Set<String>) {
         self.pinned = pinned
@@ -136,11 +144,14 @@ public struct ScrubScene: Equatable, Sendable {
         self.sounding = sounding
     }
 
+    /// The keys of the app in front, if it takes some and they are switched on.
+    public var keysInFront: SeekKeys? { SeekKeys.all.first { $0.id == front && pressable.contains($0.id) } }
+
     /// Which player the slide moves. They are asked in turn, and no further than needed:
-    /// the pinned one and no other; or else the one in front, playing or paused; or else one that plays behind
-    /// what is in front, those that make sound first. One that is paused behind another app is left alone, since
-    /// nothing would show that it moved. Making sound is only a hint: a player that plays on a speaker in another
-    /// room makes none here.
+    /// the pinned one and no other; or else the one in front, playing or paused, or the video in front by its app's
+    /// seek keys; or else one that plays behind what is in front, those that make sound first. One that is paused
+    /// behind another app is left alone, since nothing would show that it moved. Making sound is only a hint: a
+    /// player that plays on a speaker in another room makes none here.
     public func choose(asking ask: (Player) -> PlayerAnswer) -> ScrubChoice {
         if let player = Player.all.first(where: { $0.id == pinned }) {
             guard running.contains(player.id) else { return .notOpen(player) }
@@ -150,6 +161,8 @@ public struct ScrubScene: Equatable, Sendable {
             case .nothingLoaded, .silent: return .nothing
             }
         }
+        // No app is in both tables, so no player in front is passed over here.
+        if let keys = keysInFront, showsVideo { return .press(keys) }
         let open = Player.all.filter { running.contains($0.id) }
         let inFront = open.filter { $0.id == front }
         let behind = open.filter { $0.id != front }
@@ -162,6 +175,6 @@ public struct ScrubScene: Equatable, Sendable {
             case .reading, .notAllowed, .nothingLoaded, .silent: break
             }
         }
-        return barred.map(ScrubChoice.notConnected) ?? .nothing
+        return barred.map(ScrubChoice.notConnected) ?? keysInFront.map(ScrubChoice.noVideo) ?? .nothing
     }
 }

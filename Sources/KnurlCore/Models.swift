@@ -113,6 +113,9 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
     public var bottomEdge: EdgeTarget = .off
     /// The bundle identifier of the player that an edge set to `playback` moves. nil goes by what is in front and what plays.
     public var playbackPlayer: String?
+    /// The apps in front in which such an edge may press the seek keys, by bundle identifier. None unless the user
+    /// switches one on.
+    public var seekKeyApps: Set<String> = []
 
     public var topLeftCorner: CornerAction = .playPause
     public var topRightCorner: CornerAction = .mute
@@ -168,6 +171,7 @@ public struct KnurlSettings: Codable, Equatable, Sendable {
         topEdge = value(.topEdge, d.topEdge)
         bottomEdge = value(.bottomEdge, d.bottomEdge)
         playbackPlayer = value(.playbackPlayer, d.playbackPlayer)
+        seekKeyApps = value(.seekKeyApps, d.seekKeyApps)
         topLeftCorner = value(.topLeftCorner, d.topLeftCorner)
         topRightCorner = value(.topRightCorner, d.topRightCorner)
         bottomLeftCorner = value(.bottomLeftCorner, d.bottomLeftCorner)
