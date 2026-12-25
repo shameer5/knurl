@@ -40,7 +40,8 @@ extension SelfTest {
         }
         func place(_ window: NSWindow?) -> Int? { windowsOnScreen().firstIndex { $0.number == window?.windowNumber } }
         /// macOS brings a window in while events are handled, and takes up to a quarter of a second over it, or over
-        /// taking one out.
+        /// taking one out. On a dark display it finishes neither: one that comes in stays at 98 % of its size, and one that
+        /// is on every space stays listed after it was ordered out.
         func comes(_ wanted: () -> Bool) -> Bool {
             let end = Date().addingTimeInterval(1)
             while !wanted(), Date() < end { handleEvents(0.01) }
@@ -68,7 +69,8 @@ extension SelfTest {
         check(name, bothIn && place(panel)! < place(standIn)! && space.spaces(of: panel) == [space.id] && space.level == 400
                   && lockScreen.level == 300, space.report)
         func frame() -> CGRect? { windowsOnScreen().first { $0.number == panel.windowNumber }?.frame }
-        let covers = comes { frame()?.size == panel.screen?.frame.size } && panel.frame == panel.screen?.frame
+        let covers = panel.frame == panel.screen?.frame
+            && (Session.displayIsAsleep || comes { frame()?.size == panel.screen?.frame.size })
         check("it covers the screen, takes neither the mouse nor the keyboard, and has made no panel on the desktop",
               covers && panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.canBecomeMain && hud.window == nil,
               "at \(frame() ?? .null)")
@@ -87,11 +89,11 @@ extension SelfTest {
 
         hud.window?.orderOut(nil)
         unseen(meter)
-        let raised = goes(hud.window) && comesIn(panel)
+        let raised = comesIn(panel) && hud.window?.isVisible == false
         locked = false
         hud.updateMeter(level: 0.6, overshoot: 0, muted: false)
         check("a meter there leaves with the lock screen, and is on the desktop from then on",
-              raised && goes(panel) && comesIn(hud.window), "")
+              raised && goes(panel) && hud.window?.isVisible == true && comesIn(hud.window), "")
 
         // Both panels show one model. With their views clear, this one can be asked what it draws: SwiftUI has layers in the
         // view for whatever it shows, and none otherwise. A cached picture would not do, because it leaves glass out.
