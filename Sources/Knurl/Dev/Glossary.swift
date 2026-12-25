@@ -153,7 +153,7 @@ enum Glossary {
 
     private static let scrubbing = Section(
         title: "Scrubbing",
-        blurb: "An edge that moves the playback position of a media player. Every distance here is a choice of feel.",
+        blurb: "An edge that moves the playback position of a media player, or of a video by its app's own keys. Every distance here is a choice of feel.",
         terms: [
             Term(name: "Scrubbing", alsoSaid: ["seeking", "skipping through", "moving along the track", "playback position"],
                  meaning: "Moving the playhead of a media player with a slide along an edge that is set to the playback position. No edge is until you set one.",
@@ -162,7 +162,7 @@ enum Glossary {
                  meaning: "Where a player is in its track. Knurl asks for it once, as the slide begins, and works it out from there, so the meter shows where the player was sent and not what it says.",
                  whereToLook: "The level meter while an edge scrubs: how far the track has got, over how long it is."),
             Term(name: "Player", alsoSaid: ["media player", "music app"],
-                 meaning: "An app whose playhead Knurl can move: Music, Spotify, TV, QuickTime Player and VLC. A video in a browser is not one.",
+                 meaning: "An app whose playhead Knurl can move: Music, Spotify, TV, QuickTime Player and VLC. A browser is not one: a video there takes seek keys.",
                  whereToLook: "Settings, Gestures, Playback. Players.swift in KnurlCore has a row for each."),
             Term(name: "Which player", alsoSaid: ["automatic", "pinned player"],
                  meaning: "Decided as each slide begins: the player picked in Settings and no other; or, with Automatic, the one in front, playing or paused; or else one that plays behind what is in front. One that is paused behind another app is left alone.",
@@ -179,6 +179,19 @@ enum Glossary {
                  askFor: "\"A fast slide should get me further in a film\"."),
             Term(name: "Finger slack", alsoSaid: ["the music stutters under a resting finger"],
                  meaning: "A finger has to be \(n(ScrubSlide.slackMM)) mm from where it last counted before it counts as having moved. Without it a finger that rests would send the player back and forth."),
+            Term(name: "Seek keys", alsoSaid: ["the arrow keys", "video in a browser", "video in other apps"],
+                 meaning: "The keys with which an app moves its own video, the left and right arrow keys in a browser and in IINA. Knurl presses them for an app that cannot be asked where its video is, once you have switched that app on.",
+                 whereToLook: "Settings, Gestures, Video in other apps: a switch for each app. SeekKeys.swift in KnurlCore has a row for each."),
+            Term(name: "Jog", alsoSaid: ["steps", "presses"],
+                 meaning: "What a slide does with seek keys: one press for every \(n(Jog.mmPerPress)) mm, at least \(n(Jog.interval)) s apart and \(Jog.most) at most. Nobody says where the video is, so there is nothing to follow and nothing to stop at.",
+                 whereToLook: "The label at the screen edge counts: \"3 steps forward\", or \"+15 s\" where a step has a known length.",
+                 askFor: "\"A slide should get me further in a video\"."),
+            Term(name: "What has the keyboard", alsoSaid: ["focus", "the focused element"],
+                 meaning: "The one thing in the app in front that a key would go to. Knurl asks the app what kind of thing it is, through Accessibility, before every seek key, and never what it is called or what stands in it.",
+                 whereToLook: "Terminal: Knurl --focus (dev build) prints it for an app with seek keys while you click about in it."),
+            Term(name: "Key guard", alsoSaid: ["why nothing was pressed", "click the video first"],
+                 meaning: "Everything that has to be right before a seek key is pressed: the Mac unlocked, the app in front and switched on, no secure keyboard entry, no modifier key held, and the keyboard with a player or a page and with nothing that takes text or has a use of its own for the arrow keys. When in doubt no key is pressed.",
+                 whereToLook: "The label at the screen edge says what spoke against it, and so does the Debug console, Log."),
         ])
 
     private static let feedback = Section(
@@ -333,7 +346,7 @@ enum Glossary {
                  meaning: "What the engine reports: slide began, slide changed, slide ended, corner triggered.",
                  whereToLook: "Debug console, Log."),
             Term(name: "Router",
-                 meaning: "The part that turns engine events into effects: system levels, a player's playhead, corner actions, haptics and the meter.",
+                 meaning: "The part that turns engine events into effects: system levels, a player's playhead, seek keys, corner actions, haptics and the meter.",
                  whereToLook: "GestureRouter.swift."),
             Term(name: "Click tap", alsoSaid: ["event tap"],
                  meaning: "A system hook that sees mouse clicks before apps do, used to swallow corner clicks; it needs Accessibility access.",
@@ -610,6 +623,7 @@ enum Glossary {
         - An external monitor, if there is one: slide the brightness edge with the pointer on it. This path has never met a real monitor.
         - Edge slides. Right edge moves the volume, left the display brightness, top the keyboard backlight, and the level meter appears at the matching screen edge.
         - Scrubbing. Set the bottom edge to Playback Position and press Connect beside a player that is open: macOS should ask, and the row should then read Connected. No question and a row that reads Refused would mean that macOS does not honour the entitlement of this build. Play something and slide: slowly, fast, resting in the middle, past both ends. The sound should follow and the meter should agree with the player's own time when you lift. Then with the player behind another app, paused and playing. `Knurl --players` says what each player answers, and `Knurl --nudge` sends one back five seconds and forward again.
+        - Seek keys. Switch a browser on under Video in other apps, play a video there, click the page beside it and slide along the edge: the label should count the steps and the video should jump as often. Then put the caret in a text field on the same page and slide again: the label should say that a text field has the keyboard, and the caret must not move. `Knurl --focus` says what the browser reports while you click about. No seek key has ever been pressed in a real app.
         - Pointer hold. The pointer stays put while you slide.
         - Haptics. You can feel the begin, detent and limit ticks. Try other actuation IDs under Controls and note the numbers you prefer.
         - Corner taps, with tap to click switched on and switched off. Then corner clicks. A fast double tap must still count: if it does not, the two taps are being taken for one flickering contact.

@@ -14,6 +14,7 @@ MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit
                      GestureRouter
                           |--> SystemLevels   volume, display brightness, keyboard backlight
                           |--> Players        a media player's playhead
+                          |--> SeekKeys       the arrow keys, for a video in an app in front
                           |--> Actions        what a corner does
                           |--> HUD            the on-screen meter and corner label
                           |--> TouchFeed      what the trackpad drawing shows
@@ -22,8 +23,8 @@ MultitouchBridge --> GestureEngine        KnurlCore: pure Swift, no AppKit, unit
 
 1. `MultitouchBridge` asks the private MultitouchSupport framework for contact frames: the position, state and size of every finger on the trackpad, many times a second. A frame whose numbers make no sense is dropped whole.
 2. `GestureEngine` in `KnurlCore` decides what those frames mean. It is pure: frames and timestamps go in, events come out, so the tests replay synthetic touches without a trackpad. One of them feeds it random fingers while the settings change underneath and checks that every slide begins once, ends once and was earned. Asked for it, the engine also names the corner that waits for its second tap. That is not an event, because nothing has happened yet.
-3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, moves a player's playhead through `Players`, runs corner actions, drives the HUD and fires haptics, and it tells the trackpad drawing which edge and which corner to light through `TouchFeed`. The fingers on the drawing come from the bridge itself.
-4. A click tap (`ClickTap`, a `CGEventTap`) lets the engine swallow clicks that land in an active corner. The tap needs Accessibility, and so does sending media keys and shortcuts.
+3. `GestureRouter` turns events into effects. It writes levels through `SystemLevels`, moves a player's playhead through `Players`, moves a video through `SeekKeys`, runs corner actions, drives the HUD and fires haptics, and it tells the trackpad drawing which edge and which corner to light through `TouchFeed`. The fingers on the drawing come from the bridge itself.
+4. A click tap (`ClickTap`, a `CGEventTap`) lets the engine swallow clicks that land in an active corner. The tap needs Accessibility, and so does sending media keys, shortcuts and seek keys, and asking an app what has the keyboard.
 
 `SystemLevels` reaches each level its own way: CoreAudio for volume, the private DisplayServices framework for the brightness of Apple's displays, DDC/CI through IOKit's private IOAVService calls for other monitors, and the private CoreBrightness framework for the keyboard backlight. The HUD needs a private one for a single thing, to show in front of the lock screen: SkyLight, an app's side of the window server.
 
@@ -52,6 +53,7 @@ Every number in them was measured, on one MacBook Air (13-inch, M4) lying on a d
 - `DDCMessage` in `KnurlCore` builds and checks the bytes a monitor is sent and answers with.
 - `TickGate` in `KnurlCore` decides when a slide ticks: once for each tenth it crosses and once on reaching either end.
 - `Player` in `KnurlCore` is the table of media players an edge can scrub through, `ScrubScene` picks one, and `ScrubSlide` decides how far a slide goes and when the player is told. [Scrubbing](#scrubbing) has their rules.
+- `SeekKeys` in `KnurlCore` is the table of apps whose own keys move their video. `KeyScene` decides whether a key may be pressed, and `JogSlide` when. [Video in other apps](#video-in-other-apps) has their rules.
 - `ShortcutsApp` lists and runs shortcuts through `/usr/bin/shortcuts`.
 - `Unlock` keeps the login password in the keychain and types it at the lock screen. When Knurl opens with unlocking on, and when three taps find a password that cannot be read, it removes one that another copy of Knurl saved and switches unlocking off. `SavedPassword` in `KnurlCore` decides whether another copy saved it: only if the keychain refuses it (`errSecAuthFailed`) and says that it is unlocked. It also decides what Settings says of a password that cannot be read: that none is saved, that this copy cannot read it, or that the keychain is locked. Settings looks when its Gestures page opens and each time Knurl comes back to the front. [Unlocking with a tap](unlock.md) covers it.
 - `LockScreenSpace` holds the overlay in front of the lock screen. [While the Mac is locked](#while-the-mac-is-locked) covers it.
@@ -69,7 +71,8 @@ This is decided once, as the slide begins. The players are asked in this order, 
 
 1. The player picked in Settings, if one is, and no other.
 2. If none is picked, the app in front, if it is one of the five and has something loaded, playing or paused.
-3. Otherwise one that plays behind what is in front. Those that make sound on this Mac are asked first, then every other one that is open, because one that plays on a speaker in another room makes no sound here. If two of them play, it is the one that comes first in the list above.
+3. If none is picked and a video plays in the app in front, that video, if the app's seek keys are switched on. [Video in other apps](#video-in-other-apps) says how.
+4. Otherwise one that plays behind what is in front. Those that make sound on this Mac are asked first, then every other one that is open, because one that plays on a speaker in another room makes no sound here. If two of them play, it is the one that comes first in the list above.
 
 A player that is paused behind another app is left alone, since nothing would show that it moved. Something without a length, such as a radio station, cannot be scrubbed.
 
@@ -108,6 +111,62 @@ These numbers are a choice of feel. The speeds were set against 31 recorded stro
 - No slide makes macOS ask for permission. An event to a player that was never connected comes back refused.
 - Spotify's dictionary gives a track's length in seconds and people report milliseconds. A length of ten thousand or more is taken for milliseconds, unless the playhead would then be past the end.
 - VLC counts in whole seconds, and by its source it drops an order to go to 0. A slide there goes back to the first second and no further.
+
+### Video in other apps
+
+A browser has no dictionary to ask where its video is, and neither has IINA. They do have keys that move it, the left and right arrow keys, and Knurl can press those. It does so in no app until you switch that app on in Settings, under the players. `SeekKeys` in `KnurlCore` has a row for each app it knows: Safari, Chrome, Arc, Dia, Edge, Brave, Firefox and IINA.
+
+This goes out blind. No app says where its video is or whether a key moved it, so nothing here follows a playhead. Nobody has tried it on a real video yet either: [Limitations](limitations.md#never-run-for-real) says what that leaves open.
+
+#### When a video plays
+
+An app that plays a video keeps the display from going to sleep, and gives macOS a name for it that it uses for nothing else. macOS lists these holds to whoever asks. Knurl looks for that one name under the process in front, as the slide begins. A video it moved less than three seconds ago counts as playing still, because the app may let the display go while it fetches the new place.
+
+A paused video is not moved, and neither is one that the app does not keep the display lit for. Safari does so only for a video with sound that is not set to repeat, Firefox only for one that has a soundtrack, and the Chromium browsers for a silent one too, if it is large enough in the page. When Knurl finds no playing video in the app in front and nothing plays behind it, the overlay says so.
+
+#### What keeps a key out of the wrong place
+
+An arrow key moves the caret in what somebody is writing, a slider, the choice in a list. So Knurl looks at all of this as the slide begins and again before every single key. If one thing is not as it should be, no key is pressed, the slide is over, and the overlay says why.
+
+- The Mac is not locked, and the screen is this account's. Keys at a lock screen go to the password field.
+- The app is the one in front, and its switch is on.
+- Knurl has Accessibility access.
+- No app has asked macOS for secure keyboard entry, as a password field does.
+- Nobody holds ⌘, ⇧, ⌥ or ⌃. An arrow key means something else with each of them.
+- The app says what has the keyboard, and that thing says so too. One that does not say is asked again for up to a second.
+- It takes no text: by its kind, because its text or the selection in it could be set, or because it is part of something that can be written in.
+- In a browser it is the page, or a group, a button, a check box or a link on the page. That is what a click on a player leaves the keyboard with. Between it and its page there are only groups and plain lists. Everything else is refused because it is not on this list: sliders, lists to choose from, menus, tabs, tables, trees, toolbars, the browser's own fields and buttons, and whatever nobody thought of.
+- It does not call itself an application, nor does what it is in, as far as its page, nor one of the first eight things in it. That is how a page says that it keeps the keys for itself: a spreadsheet, a drawing, a game. Some players say it too, and get no key.
+- It is not the page of a frame, and not a group that holds nothing or holds another page. Mail and document sites keep what is being written in a frame, and a frame that has not said yet what in it has the keyboard looks like one of these. Safari's own word for a video is enough without anything in it.
+- In IINA it is the window itself and not something in it.
+
+A page can give the arrow keys a meaning of its own and say so nowhere. Knurl cannot see that, and [Limitations](limitations.md#known-limits) names where it matters.
+
+#### How a slide presses
+
+One press for every 8 mm of finger, the first after 4.5 mm. How fast the finger moves makes no difference, nor whether slides are relative or absolute. Sensitivity does.
+
+| Slide | Presses |
+|---|---|
+| A nudge, 5 mm | 1 |
+| Careful, 20 mm | 2 |
+| An ordinary stroke, 32 mm | 4 |
+| The whole bottom edge of a 13-inch MacBook Air | 13 |
+| Its whole right edge | 8 |
+
+- Two presses are at least a tenth of a second apart, about as fast as macOS repeats a key that is held down. What a flick still owes when the finger lifts is pressed after it, and nothing is pressed any more once the finger has been gone for a second.
+- One slide makes 20 presses at most, whatever happens.
+- A finger that turns back takes back what has not been pressed yet, and then presses the other key.
+- The trackpad ticks with every press. The overlay counts them: "3 steps forward" in a browser, where a step is as long as the page makes it, which YouTube and Netflix give as 5 and 10 seconds. IINA comes with 5 seconds a step, so there it says "+15 s".
+
+These numbers are a choice of feel too.
+
+#### What the app is asked and sent
+
+- What kind of thing has the keyboard, whether it says so itself, and whether its text or the selection in it could be set. What kinds of things it is in, out to the window, and what kinds the first eight things in it are. If the app names nothing, where its window is and what kind of thing is in the middle of it, because that makes a Chromium browser look at its page. Never a title, a text, a value or an address.
+- It has half a second for all of these together. No app is asked but the one in front, and only if its switch is on and a video plays in it.
+- A browser that is asked begins to keep a description of its pages, the one it keeps for VoiceOver, and that is some work for it. When it stops is up to the browser.
+- The key goes down and up again, in the process that was asked and in no other, without any modifier.
 
 ## What keeps it from firing by accident
 
@@ -149,7 +208,7 @@ A corner tap also jolts the case, and a corner and a tap on the case can be set 
 
 ### While the Mac is locked
 
-A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes the level its edge is set to, which is volume, brightness or the keyboard backlight, or it moves the playhead of a player you connected. If there is none to move, the overlay says only that there is nothing to scrub and names no player.
+A corner or a tap runs only what the keyboard's own media keys do there: mute, play or pause, next and previous track. Apps, shortcuts and keys wait until it is unlocked. An edge slide is not held back: it changes the level its edge is set to, which is volume, brightness or the keyboard backlight, or it moves the playhead of a player you connected. If there is none to move, the overlay says only that there is nothing to scrub and names no player. No seek key is ever pressed there.
 
 The overlay shows there too: the level meter while an edge is slid, and the label of those four actions, also when it says why one could not run. It is drawn in front of the lock screen, where whoever stands at the Mac sees it, so nothing else of Knurl's is. Any other label stays behind the lock screen, on the desktop.
 
@@ -174,4 +233,5 @@ Once the display is dark the motion sensor is off and a tap on the case is not h
 | Activation distance | How far a finger must travel along the edge before the slide takes over | 3 mm |
 | Slide mode | Relative (grab anywhere, the level moves by how far you slide) or absolute (where you touch is the level, or the place in the track) | Relative |
 | Player | Which player an edge scrubs through: the one the rules above pick, or always the same one | Automatic |
+| Video in other apps | Whether a slide presses an app's own arrow keys while a video plays in it, one switch for each app | Off |
 | Corner taps | Single or double | Double |

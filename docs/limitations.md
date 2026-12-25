@@ -18,11 +18,23 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
 - **Open App** hides the app when it is already in front. There is no open-only setting yet. Which app comes forward after hiding is macOS's choice, as after Command-H: it was measured to be the next window down, not always the app you came from.
 - **Brightness on a monitor that is not Apple's** needs an Apple-silicon Mac and works with one external display connected. With two or more it stays off, because nothing yet says which connection belongs to which screen. Many televisions, and screens behind some docks and adapters, do not answer DDC/CI at all; then the built-in display, if the Mac has one, is changed instead.
 - **Scrubbing** is written for Music, Spotify, TV, QuickTime Player and VLC, because those let another app move their playhead.
-  - A video in a browser, Podcasts and IINA are out of its reach. The private framework behind macOS's own Now Playing controls has answered nobody but Apple's apps since macOS 15.4, and no public way to move whatever is playing was found.
+  - Podcasts is out of its reach, and so is any other app that is neither one of these nor in the next entry. The private framework behind macOS's own Now Playing controls has answered nobody but Apple's apps since macOS 15.4, and no public way to move whatever is playing was found.
   - Something with no length, such as a radio station, has nothing to scrub.
   - The player is asked where it is once, as the slide begins. If it plays faster or slower than normal, or something else moves it in the middle of a slide, the overlay shows the place that Knurl worked out and not the player's own. A pause is noticed, up to a quarter of a second late.
   - Knurl tells one track from the next by its length and by nothing else. If the next one comes on in the middle of a slide and is as long, to the second, it is taken for the same and moved. So is any that comes on in the moment between the player's last answer and the order.
   - macOS says whether Knurl may control a player only while that player is open. Of a closed one Settings can say no more than that it is not open.
+- **A video in a browser or in IINA** is moved by pressing the app's own arrow keys, in an app you switch on for it. Nobody says where the video is or whether a key moved it, so there is no meter, only a count of what was pressed.
+  - A video that is muted or set to repeat is not found in Safari, and one without a soundtrack is not found in Firefox. Neither browser keeps the display lit for one, and that is what Knurl goes by.
+  - The video has to be playing, and the player or the page has to have the keyboard. If something else has it, the overlay says to click the video first, and on many players that click pauses it.
+  - A page can give the arrow keys a meaning of its own while a video plays: the next photo, the next slide, a move in a game. Knurl cannot see that and presses all the same.
+  - A page that shows another computer, or an editor that draws its text itself and has no field for it that Accessibility can see, looks to Knurl like any other group. An arrow key goes through to whatever is in there.
+  - A page that hides a text field from Accessibility hides it from Knurl.
+  - The key is pressed some thousandths of a second after the look. If the keyboard goes into a text field in between, the caret there moves by one.
+  - Players that call themselves an application get no key. JW Player does, by its source.
+  - A player in a frame gets one only if something in the frame says that it has the keyboard. In Chrome, Arc, Dia, Edge, Brave and Firefox a bare video, without a player's own controls around it, gets none.
+  - Knurl asks which app plays a video, not which window. If one plays in another window of the app in front, or in a small window of its own over the page, the key goes to what has the keyboard.
+  - A site kept in the Dock as an app of its own is an app that Knurl does not know. So are Vivaldi, Opera, Orion and Zen.
+  - A browser that is asked what has the keyboard keeps a description of its pages from then on, as it does for VoiceOver, and that costs it some work.
 - **Mute Microphone** uses the microphone's own mute switch. A microphone without one cannot be muted, and nothing on screen shows that the microphone is still muted later.
 - **Run Shortcut** shows the shortcut's name as soon as it starts. A second label appears only if the shortcut fails.
 - **Clicks in an active corner.** A click made by a finger that landed in an active corner is taken as a corner click and never reaches the app under the pointer. With an external mouse, a click made while a finger rests alone in an active corner is taken the same way.
@@ -55,6 +67,17 @@ Knurl is early: version 0.1.0, built and used on one Mac, a MacBook Air (13-inch
   - the lock screen;
   - macOS 14 and 15. Apple does not write since which version macOS says which app is making sound. Where it does not, the players are asked in the table's order;
   - the feel. How far a slide goes was worked out from recorded strokes and a made-up hand, and nobody has scrubbed with it.
+- **A seek key in any app.** Knurl has never pressed one in a browser or in IINA, and no app but a made-up one has been asked what has the keyboard. The rules were written from the sources of WebKit, Chromium, Firefox and IINA as they stood in December 2026, and from the help pages of YouTube and Netflix. What was seen: things made up in the self-test's own process, laid out as those sources lay out a page, are read as they were meant; whole slides press what they should in a made-up app; the event for an arrow key carries that key and no modifier; and a Chromium 151 without a window, playing a silent film, held the display under the name Knurl looks for, kept it through twelve jumps and let go of it at once when the film was paused. What that leaves open:
+  - all eight apps, each by itself: Safari, Chrome, Arc, Dia, Edge, Brave, Firefox and IINA. Arc, Dia, Edge and Brave are taken to do as Chromium does. Edge, Brave, Firefox and IINA were not on the Mac this was written on;
+  - whether an app takes a key that is sent to its process and not through the keyboard, and whether the page then gets it;
+  - whether the others keep the display lit under the name Knurl looks for, and let go of it when the video is paused;
+  - what each says has the keyboard on YouTube, on Netflix and on any other site. YouTube's own help gives the arrow keys only for when its progress bar has the keyboard; that they work with the player or the page in front of them is known from use;
+  - whether a Chromium browser says anything at all on the first slide. It describes no page until it is asked, so the first one may end with "Can't tell what has the keyboard" and the next one work;
+  - a video in full screen, a page in Safari's Reader, an open menu, and a sheet over the page;
+  - what a page makes of ten presses a second, and how many of them a stream can follow;
+  - how long the questions take on a large page. They get half a second, and only made-up answers have been timed;
+  - macOS 14 and 15, and what an app answers under another user or on a locked Mac. On a locked Mac with macOS 26.5.2 not even the self-test's own process said what has the keyboard, and Knurl presses nothing there;
+  - the feel: 8 mm a press, ten presses a second, 20 in one slide. And how the count in the overlay looks as it runs, which has been seen in still pictures only.
 - **A copy signed with the hardened runtime, in use.** Every build is signed with it from 0.2.0 on. Signed that way, a developer build passes its quiet checks, and a stand-in program could still ask another app to quit, which is how a newly opened copy of Knurl ends the old one. Nobody has opened the app signed that way and used a gesture.
 - **Brightness on an external monitor of any kind.** Only the built-in display was connected during development. The code follows the DDC/CI standard and sends the same bytes as the open-source MonitorControl.
 - **macOS 14 and 15.** There a blur and the bordered buttons stand in for Liquid Glass. That path compiles, and the pictures in the README are drawn with it, but the app has not been run on those systems.
@@ -82,4 +105,5 @@ A check must not disturb the Mac it runs on, so none of these is ever sent by on
 - Open App from a real gesture. The self-test opens, hides and reopens Calculator through the action itself.
 - A question to GitHub. The update check is handed made-up answers.
 - An event to a media player, since somebody may be listening, and anything that would make macOS ask whether Knurl may control one. The checks talk to a made-up player inside their own process.
+- A seek key, and a question to another app about what has the keyboard in it. The checks have a made-up keyboard and ask things they made up in their own process.
 - The word to macOS that somebody is at the Mac, which Knurl gives to light a dark lock screen. It would light the display of a Mac that nobody is at.
