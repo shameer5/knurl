@@ -483,6 +483,61 @@ enum SelfTest {
         check("but not one that was asked for by hand", mine.isAsking, "")
     }
 
+    /// What the sheet that takes the login password tells VoiceOver. It is written down here and not said. The sheet
+    /// is in a window that is never shown, and made-up answers stand in for the Mac's and the keychain's.
+    private static func unlockSheetChecks(_ check: (String, Bool, String) -> Void) {
+        /// The sheet with a made-up word in its field.
+        func sheet(_ verdict: LoginPassword.Verdict = .wrong, keeps: Bool = true, shown: Bool = false,
+                   asked: @escaping () -> Void = {}, announce: @escaping (AttributedString) -> Void = { _ in }) -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 340), styleMask: [.borderless],
+                                  backing: .buffered, defer: false)
+            window.contentView = NSHostingView(rootView: SettingsRootView.UnlockSheet(
+                done: { _ in }, save: { _ in keeps }, check: { _ in asked(); return verdict }, announce: announce,
+                typed: "a made-up word", shown: shown))
+            window.contentView?.layoutSubtreeIfNeeded()
+            return window
+        }
+        func field(in view: NSView?) -> NSTextField? {
+            (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view?.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        /// Presses Return in the field, and gives each announcement that followed, with a mark before one that
+        /// nothing VoiceOver says next may cut short. nil if a press did not get the password to the Mac.
+        func said(to verdict: LoginPassword.Verdict, keeps: Bool = true, presses: Int = 1) -> [String]? {
+            var said: [String] = [], asked = 0
+            let window = sheet(verdict, keeps: keeps, asked: { asked += 1 }) {
+                said.append(($0.accessibilitySpeechAnnouncementPriority == .high ? "! " : "") + String($0.characters))
+            }
+            for _ in 0..<presses {
+                window.makeFirstResponder(field(in: window.contentView))
+                (window.firstResponder as? NSTextView)?.insertNewline(nil)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            }
+            return asked == presses ? said : nil
+        }
+        func told(_ said: [String]?) -> String { said.map { "\($0)" } ?? "Return did not reach the sheet" }
+        _ = NSApplication.shared
+        let wrong = said(to: .wrong, presses: 2)
+        let once = ["Checking", "! Wrong password. Type the one you unlock this Mac with."]
+        check("a password this Mac refuses is told to VoiceOver as it is shown, and again when it is refused again",
+              wrong == once + once, told(wrong))
+        let unkept = said(to: .right, keeps: false)
+        check("so is a keychain that will not keep one", unkept == ["Checking", "! The keychain would not keep it."], told(unkept))
+        let kept = said(to: .right)
+        check("one that is kept is not told to have been refused", kept == ["Checking"], told(kept))
+
+        // SwiftUI names nothing until an app like VoiceOver has said that it is there. This says so in its place.
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
+        /// What VoiceOver is given as the name of the field.
+        func name(in element: Any) -> String? {
+            let element = element as AnyObject
+            if element.accessibilityRole?() == .textField { return element.accessibilityLabel?() ?? "" }
+            return (element.accessibilityChildren?() ?? []).lazy.compactMap { name(in: $0) }.first
+        }
+        let names = [false, true].map { shown in sheet(shown: shown).contentView.flatMap { name(in: $0) } ?? "not found" }
+        check("the field for the password keeps its name for VoiceOver with something in it, as dots and as letters",
+              names == ["Login password", "Login password"], "\(names)")
+    }
+
     static func run() -> Int32 {
         var failures = 0
         func check(_ name: String, _ passed: Bool, _ detail: String = "") {
@@ -624,6 +679,7 @@ enum SelfTest {
                   LoginPassword.keep(word, judged: .unchecked, savedBy: keeps) == .kept && kept == [word, word])
             check("and a keychain that will not keep one is said to have refused it",
                   LoginPassword.keep(word, judged: .right, savedBy: { _ in false }) == .refused)
+            unlockSheetChecks(check)
         }
         if CommandLine.arguments.contains("--overlay") {
             overlayChecks(check)

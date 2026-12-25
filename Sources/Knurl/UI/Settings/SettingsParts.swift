@@ -128,13 +128,31 @@ extension SettingsRootView {
     /// Says what unlocking with a tap gives up, and takes the login password if the user still wants it.
     struct UnlockSheet: View {
         /// What kept a password from being saved.
-        enum Refusal { case wrong, keychain }
+        enum Refusal {
+            case wrong, keychain
+
+            /// What happened, then what to type: "login password" alone is taken for other passwords too.
+            var words: String {
+                self == .wrong ? "Wrong password. Type the one you unlock this Mac with." : "The keychain would not keep it."
+            }
+
+            /// The same for VoiceOver. After a wrong password the field takes the keyboard back at that very moment, and
+            /// VoiceOver names it, which would cut an ordinary announcement short. By Apple's documentation one of high
+            /// priority is said to its end.
+            var spoken: AttributedString {
+                var spoken = AttributedString(words)
+                spoken.accessibilitySpeechAnnouncementPriority = .high
+                return spoken
+            }
+        }
 
         /// True once the password is in the keychain.
         let done: (Bool) -> Void
         var save: (String) -> Bool
         /// What this Mac says about the password, asked before it is saved.
         var check: (String) -> LoginPassword.Verdict
+        /// Has VoiceOver say something.
+        var announce: (AttributedString) -> Void
         @State private var password: String
         /// Letters in place of dots. Every time the sheet opens it is dots.
         @State private var shown: Bool
@@ -151,13 +169,15 @@ extension SettingsRootView {
         /// The field that is owed the keyboard, from the press that swaps the fields until it has it.
         @State private var owed: Bool?
 
-        /// `typed`, `shown` and `refusal` are what the sheet opens with, and only its pictures set them.
+        /// `typed`, `shown` and `refusal` are what the sheet opens with, and only its pictures and checks set them.
         init(done: @escaping (Bool) -> Void, save: @escaping (String) -> Bool = { LoginPassword.save($0) },
              check: @escaping (String) -> LoginPassword.Verdict = { LoginPassword.check($0) },
+             announce: @escaping (AttributedString) -> Void = { AccessibilityNotification.Announcement($0).post() },
              typed: String = "", shown: Bool = false, refusal: Refusal? = nil) {
             self.done = done
             self.save = save
             self.check = check
+            self.announce = announce
             _password = State(initialValue: typed)
             _shown = State(initialValue: shown)
             _refusal = State(initialValue: refusal)
@@ -190,6 +210,8 @@ extension SettingsRootView {
                         }
                     }
                     .textFieldStyle(.roundedBorder)
+                    // The grey text inside is no name to VoiceOver, and goes once something is typed.
+                    .accessibilityLabel("Login password")
                     .onSubmit(turnOn)
                     // Knurl's own glyph and no words: a third button beside Cancel and Turn On was one too many.
                     // It takes a press over the field's whole height, and says what it does to a pointer that
@@ -205,9 +227,7 @@ extension SettingsRootView {
                 }
                 .disabled(checking)
                 if let refusal {
-                    // What happened, then what to type: "login password" alone is taken for other passwords too.
-                    Text(refusal == .wrong ? "Wrong password. Type the one you unlock this Mac with."
-                                           : "The keychain would not keep it.")
+                    Text(refusal.words)
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -234,6 +254,9 @@ extension SettingsRootView {
             // macOS also closes a sheet on Escape without pressing Cancel.
             .interactiveDismissDisabled()
             .onChange(of: password) { refusal = nil }
+            // What only shows is not heard: the keyboard is in the field, or nowhere while the Mac is asked.
+            .onChange(of: checking) { if checking { announce("Checking") } }
+            .onChange(of: refusal) { if let refusal { announce(refusal.spoken) } }
             .onChange(of: typing) { was, now in
                 if now == true { leaveAsTyped() }
                 handOver(from: was, to: now)
