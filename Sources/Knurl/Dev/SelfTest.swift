@@ -198,6 +198,19 @@ enum SelfTest {
         }
         check("no icon of the trackpad drawing comes nearer its band than a quarter of its own height", tooNear.isEmpty,
               tooNear.sorted().joined(separator: ", "))
+
+        // A symbol that came after the oldest macOS Knurl runs on is drawn as nothing there. macOS keeps a list of the
+        // year each one came in, and of the macOS each year stands for: several a year, 14.2 among them.
+        let list = NSDictionary(contentsOfFile: "/System/Library/CoreServices/CoreGlyphs.bundle/Contents/Resources/name_availability.plist")
+        let years = list?["symbols"] as? [String: String] ?? [:]
+        let releases = list?["year_to_release"] as? [String: [String: String]] ?? [:]
+        let named = CornerAction.Kind.allCases.filter { $0 != .none }.map(\.symbol) + EdgeTarget.allCases.map(\.symbol)
+        let tooNew = named.filter { symbol in
+            guard let came = years[symbol].flatMap({ releases[$0]?["macOS"] }) else { return true }
+            return came.compare("14.0", options: .numeric) == .orderedDescending
+        }
+        check("every symbol of an edge or a corner is one that macOS 14.0 has", !years.isEmpty && tooNew.isEmpty,
+              years.isEmpty ? "the list of symbols was not found" : tooNew.joined(separator: ", "))
     }
 
     /// The light on a corner of the trackpad drawing, from the router to the feed that the drawing watches. How the
