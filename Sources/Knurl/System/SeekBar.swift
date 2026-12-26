@@ -15,10 +15,14 @@ struct PageBar {
         case unread
     }
 
-    /// What the bar says of itself now. nil if it is gone or does not answer.
+    /// What the bar says of itself now. nil if it is gone or does not answer in time: `isLate` tells which.
     let said: () -> SeekBar.Said?
-    /// One step forward or back, as a screen reader asks for it. False if the browser did not take it.
+    /// One step forward or back, as a screen reader asks for it. False if the browser did not take it, or not in
+    /// time, and then it may still arrive.
     let step: (_ forward: Bool) -> Bool
+    /// Whether the page that it was found on is still the one in front: no other tab, and no other window of the
+    /// same app. False too if the app does not say so in time.
+    let isInFront: () -> Bool
 }
 
 extension PageBar {
@@ -27,6 +31,10 @@ extension PageBar {
     private static let toAnswer = 0.5, toSay = 0.25
     /// How long a browser that has not described its page yet is asked again, in seconds. After that the keys do it.
     static let patience = 0.5
+
+    /// Whether a question or a step that came to nothing was asked so long ago that its time ran out. A bar that is
+    /// gone says so at once, and a browser that is busy says nothing for as long as it gets.
+    static func isLate(since asked: Double) -> Bool { ProcessInfo.processInfo.systemUptime - asked >= toSay * 0.9 }
     /// How far out a page is looked for around a thing.
     private static let deepest = 100
     /// The most controls that a page is asked for. YouTube's showed 28.
@@ -40,19 +48,25 @@ extension PageBar {
     /// that, out to its page. Where that leads to no page, the same of what is in the middle of the window. Then the
     /// page is asked for the controls that can be seen on it, each of them for its kind, and each slider among them
     /// for where it stands, between what ends, how wide it is, and its own words for where it stands. Of those words
-    /// only the digits are read. No name, no title, no address and nothing that is written on the page is asked for,
-    /// and nothing is kept.
+    /// only the digits are read. No name, no title, no address and nothing that is written on the page is asked for.
+    /// Nothing of it is written down or logged.
+    ///
+    /// The bar that comes of it can say whether its page is still the one in front, by the first of these questions
+    /// asked again.
     static func find(in process: pid_t) -> Sight {
         let questions = Questions(within: toAnswer)
-        return page(in: process, asking: questions).map { bar(on: $0, asking: questions) } ?? .unread
+        guard let page = page(in: process, asking: questions) else { return .unread }
+        return bar(on: page, asking: questions) { self.page(in: process, asking: Questions(within: toSay)).map { CFEqual($0, page) } ?? false }
     }
 
+    #if DEBUG
     /// What every slider that can be seen on the page in front says of itself. nil if the app does not say what is on
     /// its page. For the developer tool that prints it.
     static func sliders(in process: pid_t) -> [SeekBar.Said]? {
         let questions = Questions(within: toAnswer)
         return page(in: process, asking: questions).flatMap { sliders(on: $0, asking: questions) }?.map(\.said)
     }
+    #endif
 
     /// What an app shows at a place on the screen. The self-test puts a thing of its own there, since nothing that it
     /// makes up is on any screen.
@@ -89,20 +103,20 @@ extension PageBar {
         return thingAt(app, Float(corner.x + size.width / 2), Float(corner.y + size.height / 2)).flatMap(page(around:))
     }
 
-    /// The seek bar among the controls that can be seen on a page.
-    static func bar(on page: AXUIElement, asking questions: Questions) -> Sight {
+    /// The seek bar among the controls that can be seen on a page. `isInFront` says whether that page still is.
+    private static func bar(on page: AXUIElement, asking questions: Questions, isInFront: @escaping () -> Bool) -> Sight {
         guard let sliders = sliders(on: page, asking: questions) else { return .unread }
         guard let chosen = SeekBar.choose(among: sliders.map(\.said)) else { return .nothing }
         let slider = sliders[chosen].thing
         return .bar(PageBar(said: { said(by: slider, asking: Questions(within: toSay)) }, step: { forward in
             AXUIElementSetMessagingTimeout(slider, Float(toSay))
             return AXUIElementPerformAction(slider, (forward ? kAXIncrementAction : kAXDecrementAction) as CFString) == .success
-        }), sliders[chosen].said)
+        }, isInFront: isInFront), sliders[chosen].said)
     }
 
     /// The sliders among the controls that can be seen on a page, and what each says of itself. nil if the page does
     /// not say what is on it.
-    static func sliders(on page: AXUIElement, asking questions: Questions) -> [(thing: AXUIElement, said: SeekBar.Said)]? {
+    private static func sliders(on page: AXUIElement, asking questions: Questions) -> [(thing: AXUIElement, said: SeekBar.Said)]? {
         // The browsers' own way to ask a page for things of a kind, which is what a screen reader's list of controls uses.
         let wanted: [String: Any] = ["AXSearchKey": ["AXControlSearchKey"], "AXDirection": "AXDirectionNext", "AXResultsLimit": most,
                                      "AXVisibleOnly": true, "AXImmediateDescendantsOnly": false]

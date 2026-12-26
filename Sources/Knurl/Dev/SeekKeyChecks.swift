@@ -129,6 +129,10 @@ final class MadeUpKeyboard: SeekKeyboard {
         var hasNumbers = true
         /// After so many steps the page shows no bar any more.
         var goneAfter = Int.max
+        /// It says where the video is after so many of its steps, and after none of the later ones.
+        var answers = Int.max
+        /// So many of the next questions to it take longer than a bar gets, and so many of its next steps.
+        var slowReads = 0, slowSteps = 0
         /// The steps it was asked to make, and when.
         var steps: [(forward: Bool, time: Double)] = []
         fileprivate var fresh: (at: Double, says: Double)?
@@ -150,13 +154,13 @@ final class MadeUpKeyboard: SeekKeyboard {
             steps.append((forward, now))
             guard takesSteps else { return false }
             (video, asOf) = (min(length, max(0, place(at: now, plays: plays) + (forward ? stride : -stride))), now)
-            if byItself, let lag { fresh = (now + lag, video.rounded(.down)) }
+            if byItself, let lag, steps.count <= answers { fresh = (now + lag, video.rounded(.down)) }
             return true
         }
     }
 
     struct State {
-        var isInFront = true, showsVideo = true, isLocked = false, secureInput = false
+        var isInFront = true, showsVideo = true, isLocked = false, secureInput = false, hasAccess = true
         /// What has the keyboard, by how often it was asked before.
         var focus: (Int) -> Focus? = { _ in MadeUpKeyboard.player }
         /// How long it takes to say so.
@@ -171,6 +175,19 @@ final class MadeUpKeyboard: SeekKeyboard {
         var bar: Bar?
         /// So often it says that its page is not described yet. And how often it was asked for the bar.
         var unread = 0, searches = 0
+        /// Whether the app still calls the page in front what it called it when the bar was found, and how often a bar
+        /// was asked whether its page is the one in front.
+        var pageIsInFront = true, pageChecks = 0
+        /// Which page is in front, counted from the first, and the bars of the pages that were in front before it: they
+        /// are still there to be stepped.
+        var page = 0, behind: [Int: Bar] = [:]
+        /// Another page comes to the front, which shows this bar or none.
+        mutating func turn(to bar: Bar?) {
+            behind[page] = self.bar
+            (page, self.bar) = (page + 1, bar)
+        }
+        /// Told the number of each step as the bar has made it.
+        var onStep: ((Int) -> Void)?
     }
     let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -186,7 +203,7 @@ final class MadeUpKeyboard: SeekKeyboard {
         return state.withLockUnchecked {
             $0.looks += 1
             $0.lookedAt = ProcessInfo.processInfo.systemUptime
-            return KeyScene(isLocked: $0.isLocked, front: $0.isInFront ? keys.id : nil, allowed: allowed, hasAccess: true, secureInput: $0.secureInput,
+            return KeyScene(isLocked: $0.isLocked, front: $0.isInFront ? keys.id : nil, allowed: allowed, hasAccess: $0.hasAccess, secureInput: $0.secureInput,
                             modifierHeld: false, focus: $0.focus($0.looks - 1))
         }
     }
@@ -199,7 +216,7 @@ final class MadeUpKeyboard: SeekKeyboard {
     }
     func glance(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene {
         state.withLockUnchecked {
-            KeyScene(isLocked: $0.isLocked, front: $0.isInFront ? keys.id : nil, allowed: allowed, hasAccess: true, secureInput: $0.secureInput,
+            KeyScene(isLocked: $0.isLocked, front: $0.isInFront ? keys.id : nil, allowed: allowed, hasAccess: $0.hasAccess, secureInput: $0.secureInput,
                      modifierHeld: false, focus: nil)
         }
     }
@@ -209,8 +226,46 @@ final class MadeUpKeyboard: SeekKeyboard {
             state.searches += 1
             guard state.searches > state.unread else { return .unread }
             guard let said = state.bar?.said(at: now()) else { return .nothing }
-            return .bar(PageBar(said: { self.state.withLockUnchecked { $0.bar?.said(at: now()) } },
-                                step: { forward in self.state.withLockUnchecked { $0.bar?.step(forward, at: now(), plays: $0.showsVideo) ?? false } }), said)
+            // A bar that is found is on the page in front, whatever the app called that page before.
+            state.pageIsInFront = true
+            let page = state.page
+            /// The bar of the page that this one was found on, which may be behind another by now.
+            func mine<T>(_ body: (inout Bar?, inout State) -> T) -> T {
+                self.state.withLockUnchecked { state in
+                    var bar = page == state.page ? state.bar : state.behind[page]
+                    defer { if page == state.page { state.bar = bar } else { state.behind[page] = bar } }
+                    return body(&bar, &state)
+                }
+            }
+            /// Whether the next question, or the next step, is one that takes too long. It is not kept waiting under the lock.
+            func isSlow(_ left: WritableKeyPath<Bar, Int>) -> Bool {
+                mine { bar, _ in
+                    guard let slow = bar?[keyPath: left], slow > 0 else { return false }
+                    bar?[keyPath: left] = slow - 1
+                    return true
+                }
+            }
+            return .bar(PageBar(said: {
+                if isSlow(\.slowReads) {
+                    Thread.sleep(forTimeInterval: 0.27)
+                    return nil
+                }
+                return mine { bar, _ in bar?.said(at: now()) }
+            }, step: { forward in
+                let slow = isSlow(\.slowSteps)
+                let (took, made, told) = mine { bar, state in
+                    (bar?.step(forward, at: now(), plays: state.showsVideo) ?? false, bar?.steps.count ?? 0, state.onStep)
+                }
+                told?(made)
+                // A step that the page was slow to take may have arrived all the same.
+                if slow { Thread.sleep(forTimeInterval: 0.27) }
+                return took && !slow
+            }, isInFront: {
+                self.state.withLockUnchecked {
+                    $0.pageChecks += 1
+                    return $0.pageIsInFront && $0.page == page
+                }
+            }), said)
         }
     }
 }

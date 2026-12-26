@@ -197,17 +197,27 @@ enum PlayerProbe {
             return finish("seekbar.txt")
         }
         say("waiting for a browser in front whose page shows a seek bar")
-        var found: (keys: SeekKeys, bar: PageBar, said: SeekBar.Said)?
+        var found: (keys: SeekKeys, process: pid_t, bar: PageBar, said: SeekBar.Said)?
         while found == nil, now() - start < 20 {
             Thread.sleep(forTimeInterval: 0.3)
-            if let (keys, process) = inFront(), case let .bar(bar, said) = PageBar.find(in: process) { found = (keys, bar, said) }
+            if let (keys, process) = inFront(), case let .bar(bar, said) = PageBar.find(in: process) { found = (keys, process, bar, said) }
         }
-        guard let (keys, bar, said) = found else {
+        guard let (keys, process, bar, said) = found else {
             say("none within 20 s")
             return finish("seekbar.txt")
         }
         say("\(Apps.name(of: keys.id) ?? keys.id): \(written(said))")
         for forward in [true, false] {
+            // As a slide does it: no step to a Mac that is locked by now, to an app that is not in front any more, or to
+            // a bar whose page is not.
+            if let why = SeekKeys.keyboard.glance(keys, in: process, allowed: [keys.id]).refusal(ofAStepIn: keys) {
+                say("no step \(forward ? "forward" : "back"), and none after it: \(why)")
+                break
+            }
+            guard bar.isInFront() else {
+                say("no step \(forward ? "forward" : "back"), and none after it: the page of the seek bar is not the one in front any more")
+                break
+            }
             let before = place(bar.said())
             let asked = now(), taken = bar.step(forward)
             say(String(format: "a step %@ was %@, which took %.0f ms", forward ? "forward" : "back", taken ? "taken" : "refused", (now() - asked) * 1000))

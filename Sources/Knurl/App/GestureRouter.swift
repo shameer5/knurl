@@ -326,8 +326,11 @@ final class GestureRouter {
             settings.enabled && settings[scrub.edge] == .playback && settings.playbackPlayer == pinned ? settings.seekKeyApps : []
         }
         func allowed() -> Set<String> { queue.sync(execute: switchedOn) }
-        // An app that may not be stepped is not asked for its page either.
-        if let why = SeekKeys.keyboard.glance(keys, in: process, allowed: allowed()).refusal(ofAStepIn: keys) { return plays ? stop(why) : noVideo() }
+        // An app that may not be stepped is not asked for its page either. Where no video plays, that nothing was found
+        // is all there is to say, unless Knurl may not ask: then a video that is paused there cannot be found either.
+        if let why = SeekKeys.keyboard.glance(keys, in: process, allowed: allowed()).refusal(ofAStepIn: keys) {
+            return plays || why == .noAccess ? stop(why) : noVideo()
+        }
         // An app that shows its video in a window of its own has no page to ask.
         if keys.place == .page, let (bar, reading) = seekBar(in: process, plays: plays, for: scrub) {
             switch self.step(bar, from: reading, along: scrub, in: process, with: keys, switchedOn: switchedOn) {
@@ -391,14 +394,27 @@ final class GestureRouter {
         }
     }
 
-    /// Steps the video along its seek bar until the slide is over, and asks the bar where each step took it. The app
-    /// is looked at before every single step, and Settings with it: a step is not to go out on what was true before
-    /// the router was kept busy. Runs on the players' queue.
-    private func step(_ bar: PageBar, from reading: PlayerReading, along scrub: Scrub, in process: pid_t, with keys: SeekKeys,
+    /// Steps the video along its seek bar until the slide is over, and asks the bar where each step took it.
+    ///
+    /// Before every single step the Mac, the app in front and Settings are looked at: a step is not to go out on what
+    /// was true before the router was kept busy, or before a run began. Before every step that goes by itself and
+    /// before every run, the app is asked whether the page of the bar is still the one in front. Runs on the players'
+    /// queue.
+    private func step(_ found: PageBar, from reading: PlayerReading, along scrub: Scrub, in process: pid_t, with keys: SeekKeys,
                       switchedOn: () -> Set<String>) -> Stepped {
         func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        var bar = found
         /// The bar is no use for this video. It is not asked again while its page shows the same one.
         func giveUp(neverAnswered: Bool) { Players.bars.gaveUp(on: reading.length, in: process, neverAnsweredAt: neverAnswered ? now() : nil) }
+        /// The slide ends here. Nothing is remembered of its bar: the next slide asks its page again.
+        func end(because why: String) -> Stepped {
+            queue.async { self.lost(scrub, because: why) }
+            return .done
+        }
+        /// What speaks against a step now, with Settings as they stand now.
+        func refusal() -> KeyScene.Refusal? {
+            SeekKeys.keyboard.glance(keys, in: process, allowed: queue.sync(execute: switchedOn)).refusal(ofAStepIn: keys)
+        }
         queue.sync {
             scrub.stepped.found(reading, at: now())
             scrub.app = keys.id
@@ -406,14 +422,25 @@ final class GestureRouter {
             Log.add(.action, "\(scrub.edge.title) slide → playback position, by the seek bar of the page in front")
             if self.scrub === scrub { Haptics.tick(.begin) }
         }
-        var hasAnswered = false, hasStepped = false
+        var hasAnswered = false, hasStepped = false, wasLate = false
         while true {
-            let (step, isOn) = queue.sync { (scrub.stepped.step(at: now()), switchedOn().contains(keys.id)) }
+            let (step, isNext) = queue.sync { (scrub.stepped.step(at: now()), self.scrub !== scrub && (self.scrub != nil || self.active != nil)) }
+            // Another slide is under a finger by now. It is not kept waiting, and what this one still owed is let go.
+            if isNext {
+                queue.sync { Log.add(.action, "\(scrub.edge.title) slide → the next slide has begun, so the steps still owed are let go") }
+                return .done
+            }
             switch step {
             case .over:
-                let (isDeaf, isWild, isLost) = queue.sync { (scrub.stepped.isDeaf, scrub.stepped.isWild, scrub.stepped.isLost) }
+                let (isDeaf, atItsStart, isWild, isLost) = queue.sync {
+                    (scrub.stepped.isDeaf, scrub.stepped.mayStandAtItsStart, scrub.stepped.isWild, scrub.stepped.isLost)
+                }
                 if isDeaf {
-                    giveUp(neverAnswered: true)
+                    // A video that is paused at its start has nowhere to go back to, and there is nothing to say about that.
+                    if atItsStart, !reading.isPlaying { return .done }
+                    // Steps back from a bar that says the start say nothing about it. And one that had answered in this
+                    // slide is worth another try at the next: its video may only have been loading.
+                    if !atItsStart, !hasAnswered { giveUp(neverAnswered: true) }
                     queue.sync { Log.add(.action, "\(scrub.edge.title) slide → the seek bar does not say where a step takes the video, so the keys do it") }
                     return .noUse
                 }
@@ -430,7 +457,18 @@ final class GestureRouter {
                 // A video that plays runs on under a finger that rests, and so does what is shown of it.
                 if scrub.stirred.wait(timeout: .now() + (seconds ?? 0.25)) == .timedOut, seconds == nil { queue.async { self.show(scrub) } }
             case .read:
-                let said = bar.said().flatMap { SeekBar.reading(of: $0, isPlaying: reading.isPlaying) }
+                let asked = now()
+                let heard = bar.said()
+                if heard == nil, PageBar.isLate(since: asked) {
+                    // A browser that is busy for a moment is slow, and its bar is not gone for that. It is asked once more.
+                    guard wasLate else {
+                        wasLate = true
+                        continue
+                    }
+                    return end(because: "the page did not say in time where its video is")
+                }
+                wasLate = false
+                let said = heard.flatMap { SeekBar.reading(of: $0, isPlaying: reading.isPlaying) }
                 let answers = queue.sync {
                     scrub.stepped.said(said, at: now())
                     self.showStepped(scrub)
@@ -441,10 +479,24 @@ final class GestureRouter {
                     Players.bars.answered(in: process)
                 }
             case let .step(count):
-                guard isOn else { return .refused(.notSwitchedOn) }
+                // An app that may not be stepped is not asked for its page either.
+                if let why = refusal() { return .refused(why) }
+                // The bar that was found is still there to be stepped when its page is in a tab that nobody looks at.
+                // Then what the page in front shows is asked. A bar there of a video as long is this video's, by all
+                // that anyone here can tell: the app may only call the same page something else by now.
+                if !bar.isInFront() {
+                    guard case let .bar(shown, said) = SeekKeys.keyboard.bar(in: process), let length = SeekBar.reading(of: said)?.length,
+                          abs(length - reading.length) <= 1.5 else {
+                        return end(because: "the page of the seek bar is not the one in front any more")
+                    }
+                    bar = shown
+                }
                 for _ in 0..<abs(count) {
-                    if let why = SeekKeys.keyboard.glance(keys, in: process, allowed: [keys.id]).refusal(ofAStepIn: keys) { return .refused(why) }
+                    if let why = refusal() { return .refused(why) }
+                    let asked = now()
                     guard bar.step(count > 0) else {
+                        // A step that the page did not take in time may still arrive. No other is sent after it, and no key.
+                        if PageBar.isLate(since: asked) { return end(because: "the page did not take a step in time") }
                         // A bar that takes no step at all is one for the keys. One that took some is gone.
                         guard hasStepped else {
                             giveUp(neverAnswered: true)

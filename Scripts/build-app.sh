@@ -79,7 +79,7 @@ fi
 #    strings, and a dev binary all of them. Keep at least one marker longer than 15 bytes: the optimizer
 #    stores shorter literals inline, where `strings` cannot see them. In an optimized build "--snapshot"
 #    is only found through Snapshot's usage line, and "--selftest" and "--glossary" not at all.
-MARKERS=(--selftest --snapshot --glossary --glass-pad --pretend-update "Knurl Debug Console" "raw samples saved to" "palm-taps-journal.txt" "overlay-journal.txt" "a slide would find nothing to scrub" "nothing to scrub: play something" "the app in front takes no seek keys")
+MARKERS=(--selftest --snapshot --glossary --glass-pad --pretend-update "Knurl Debug Console" "raw samples saved to" "palm-taps-journal.txt" "overlay-journal.txt" "a slide would find nothing to scrub" "nothing to scrub: play something" "the app in front takes no seek keys" "waiting for a browser in front whose page shows a seek bar")
 STRINGS="$(strings -a "$BUILT")"
 BAD=0
 for marker in "${MARKERS[@]}"; do
