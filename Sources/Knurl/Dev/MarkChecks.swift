@@ -24,11 +24,11 @@ extension SelfTest {
             }
         }
         /// An icon 256 points wide. With a `tile` it is one as macOS 26 draws them, and `sign` is drawn on that.
-        func icon(tile: NSColor?, sign: @escaping () -> Void) -> NSImage {
+        func icon(tile: NSColor?, in box: NSRect = NSRect(x: 26, y: 26, width: 204, height: 204), sign: @escaping () -> Void) -> NSImage {
             NSImage(size: NSSize(width: 256, height: 256), flipped: false) { _ in
                 if let tile {
                     tile.setFill()
-                    NSBezierPath(roundedRect: NSRect(x: 26, y: 26, width: 204, height: 204), xRadius: 46, yRadius: 46).fill()
+                    NSBezierPath(roundedRect: box, xRadius: box.width * 0.225, yRadius: box.width * 0.225).fill()
                 }
                 sign()
                 return true
@@ -51,6 +51,17 @@ extension SelfTest {
         check("the mark of an icon that is a disc alone on a plain tile is that disc, and none of the tile",
               rim.allSatisfy { disc($0.0, $0.1).alpha > 0.9 && isGreen(disc($0.0, $0.1)) } && isClear(disc) && leftOfTile == 0,
               "\(leftOfTile) pixels of the tile left")
+
+        // The same kind lower and further left in its picture than the middle. A picture's rows are counted from the top
+        // and drawing from the bottom, and a cut that mixed the two up would sit too high and take tile along.
+        let low = pixels(of: Apps.roundMark(of: icon(tile: .black, in: NSRect(x: 10, y: 6, width: 180, height: 180)) {
+            colour(0.12, 0.84, 0.38).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 33, y: 29, width: 134, height: 134)).fill()
+        }))
+        let lowLeftOfTile = (0..<64).flatMap { y in (0..<64).map { low($0, y) } }.filter { $0.alpha > 0.5 && !isGreen($0) }.count
+        check("a mark is cut where its icon stands in the picture, also off the middle",
+              rim.allSatisfy { low($0.0, $0.1).alpha > 0.9 && isGreen(low($0.0, $0.1)) } && isClear(low) && lowLeftOfTile == 0,
+              "\(lowLeftOfTile) pixels of the tile left")
 
         // Music's kind: a sign that is no disc. Cut at any circle of its own it would lose a part.
         let note = pixels(of: Apps.roundMark(of: icon(tile: colour(0.98, 0.2, 0.3)) {
