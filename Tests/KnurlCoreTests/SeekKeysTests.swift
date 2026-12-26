@@ -445,6 +445,35 @@ private struct Thumb {
         #expect(late.jog.step(at: late.time) == .over)
     }
 
+    /// The seek bar of a page has taken the video part of the way, and then it is no use. The keys do what the
+    /// finger asks for from there on, and not all of it again.
+    @Test func whatSomethingElseHasDoneIsNotPressedAgain() {
+        var thumb = Thumb()
+        thumb.jog.moved(by: 28 / thumb.edge)
+        #expect(thumb.jog.step(at: thumb.time) == .press(forward: true))
+        thumb.jog.countFromHere()
+        thumb.wait(1)
+        #expect(thumb.presses.isEmpty)
+        thumb.slide(16, in: 0.5)
+        thumb.wait(0.5)
+        #expect(thumb.net == 2)
+        thumb.slide(-32, in: 0.5)
+        thumb.lift()
+        thumb.wait(1.5)
+        #expect(thumb.net == -2)
+        // Where keys have been pressed already, what they did stays done.
+        var pressed = Thumb()
+        pressed.slide(16, in: 0.5)
+        pressed.wait(0.5)
+        pressed.jog.moved(by: 28 / pressed.edge)
+        pressed.jog.countFromHere()
+        pressed.wait(1)
+        #expect(pressed.net == 2)
+        pressed.slide(-8, in: 0.5)
+        pressed.wait(0.5)
+        #expect(pressed.net == 1)
+    }
+
     @Test func aSlideThatNeverGotAnywhereIsOverWhenTheFingerLifts() {
         var thumb = Thumb()
         thumb.slide(3, in: 0.3)

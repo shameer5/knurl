@@ -249,6 +249,13 @@ public struct JogSlide: Sendable {
 
     public mutating func lifted(at time: Double) { liftedAt = time }
 
+    /// Something else has moved the video as far as the finger has asked so far: the seek bar of a page, which is
+    /// no use from here on. What the finger does now is what counts, and what the keys have done stays done.
+    public mutating func countFromHere() {
+        along = Double(net) * mmPerPress
+        wanted = net
+    }
+
     /// Whether the finger has been gone for so long that nobody would know any more what moved the video.
     public func isTooLate(at time: Double) -> Bool { liftedAt.map { time - $0 > ScrubSlide.patience } ?? false }
 
