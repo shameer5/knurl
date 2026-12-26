@@ -93,6 +93,14 @@ extension SelfTest {
         check("the mark of an app carries the app's name, for VoiceOver", music != nil && music?.accessibilityDescription == Apps.name(of: "com.apple.Music"),
               "it says \(music?.accessibilityDescription ?? "nothing")")
 
+        // Spotify's own, where it is on this Mac: the icon whose disc all of this is for. Only the icon is read.
+        let spotify = Apps.icon(of: "com.spotify.client").map { pixels(of: Apps.roundMark(of: $0)) }
+        let spotifyRim = spotify.map { look in rim.map { look($0.0, $0.1) } } ?? []
+        check("Spotify's icon, where it is on this Mac, gives its green disc and none of its black tile",
+              spotify.map { look in spotifyRim.allSatisfy { $0.alpha > 0.9 && $0.green > 0.5 && $0.green > $0.red + 0.2 } && isClear(look) } ?? true,
+              spotify == nil ? "Spotify is not on this Mac"
+                  : spotifyRim.map { String(format: "%.2f %.2f %.2f", $0.red, $0.green, $0.blue) }.joined(separator: " | "))
+
         // VoiceOver cannot see a mark. The meter says the name that the mark carries, and none where it shows no mark.
         let named = NSImage(size: NSSize(width: 40, height: 40))
         named.accessibilityDescription = "Made-up Player"
