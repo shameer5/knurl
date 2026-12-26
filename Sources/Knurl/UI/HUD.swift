@@ -549,7 +549,9 @@ struct MeterView: View {
         if let mark {
             Image(nsImage: mark).resizable().interpolation(.high).frame(width: Self.markSize, height: Self.markSize)
         } else {
-            Image(systemName: symbol, variableValue: level).font(.title3.weight(.semibold))
+            // The waveform is bars and nothing else, and macOS fades the bars of a symbol that the level has not reached:
+            // at the start of a track none of it would be left to see. So the playback position's is drawn whole.
+            Image(systemName: symbol, variableValue: target == .playback ? nil : level).font(.title3.weight(.semibold))
         }
     }
 

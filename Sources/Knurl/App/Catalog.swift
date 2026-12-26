@@ -69,7 +69,7 @@ extension EdgeTarget {
         case .brightness: "sun.max.fill"
         case .keyboard: "light.max"
         // A playhead that goes both ways.
-        case .playback: "arrow.left.and.line.vertical.and.arrow.right"
+        case .playback: "waveform"
         }
     }
 }
