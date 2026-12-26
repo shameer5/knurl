@@ -621,12 +621,13 @@ extension HUD {
             scene(.note(edge: edge, symbol: EdgeTarget.playback.symbol, label: label))
         }
         let size = CGSize(width: 480, height: 300)
-        // The mark of every player that is on this Mac: on the glass where a track begins, on what is filled further in,
-        // and upright. For a developer to look at. The marks are the apps' own, and none of these pictures is Knurl's to
-        // publish, so a run draws them only when it names them.
-        let marks = Player.all.flatMap { player -> [Snapshot.Spec] in
-            guard let mark = Apps.mark(of: player.id) else { return [] }
-            let name = "hud-mark-" + (Apps.name(of: player.id) ?? player.id).lowercased().replacingOccurrences(of: " ", with: "-")
+        // The mark of every player that is on this Mac, and of every browser in which a page's seek bar is stepped: on
+        // the glass where a track begins, on what is filled further in, and upright. For a developer to look at. The
+        // marks are the apps' own, and none of these pictures is Knurl's to publish, so a run draws them only when it
+        // names them.
+        let marks = (Player.all.map(\.id) + SeekKeys.all.filter { $0.place == .page }.map(\.id)).flatMap { id -> [Snapshot.Spec] in
+            guard let mark = Apps.mark(of: id) else { return [] }
+            let name = "hud-mark-" + (Apps.name(of: id) ?? id).lowercased().replacingOccurrences(of: " ", with: "-")
             return [
                 Snapshot.Spec(name + "-start", size: size, onlyWhenNamed: true) { scrub(.bottom, at: 4, of: 225, mark: mark) },
                 Snapshot.Spec(name, size: size, onlyWhenNamed: true) { scrub(.bottom, at: 83, of: 225, mark: mark) },
