@@ -3,17 +3,22 @@ import Carbon.HIToolbox
 import IOKit.pwr_mgt
 import KnurlCore
 
-/// What Knurl does with an app in front that moves its video by keys and by nothing else: it looks, and it presses.
-/// `KeyScene` in KnurlCore says whether a key may go there. Behind a protocol so that the checks have a made-up one:
-/// a real key is pressed for a finger on the trackpad and for nothing else.
+/// What Knurl does with an app in front that moves its video by keys and says nothing of it to a script: it looks, it
+/// steps the seek bar of a page that shows one, and it presses. `KeyScene` in KnurlCore says whether a step or a key
+/// may go there. Behind a protocol so that the checks have a made-up one: a real page is stepped and a real key
+/// pressed for a finger on the trackpad and for nothing else.
 protocol SeekKeyboard {
     /// The process of the app with these keys, if it is in front.
     func process(of keys: SeekKeys) -> pid_t?
     /// Whether it keeps the display from going to sleep, as it does while a video plays in it.
     func showsVideo(_ keys: SeekKeys, in process: pid_t) -> Bool
+    /// What speaks for or against moving a video in that process, as far as it can be told without asking the app.
+    func glance(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene
     /// Everything that speaks for or against a key in that process, as it is at this moment.
     func look(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene
     func press(_ key: KeyCombo, in process: pid_t)
+    /// The seek bar of the page in front in that process.
+    func bar(in process: pid_t) -> PageBar.Sight
 }
 
 extension SeekKeys {
@@ -52,20 +57,25 @@ struct RealSeekKeyboard: SeekKeyboard {
         }
     }
 
+    func glance(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene {
+        let front = NSWorkspace.shared.frontmostApplication
+        let held = CGEventSource.flagsState(.combinedSessionState).intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl])
+        return KeyScene(isLocked: Session.isLocked || !Session.isOnScreen,
+                        front: front?.processIdentifier == process ? front?.bundleIdentifier : nil, allowed: allowed,
+                        hasAccess: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled(), modifierHeld: !held.isEmpty, focus: nil)
+    }
+
     func look(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene {
-        func scene(_ focus: Focus?) -> KeyScene {
-            let front = NSWorkspace.shared.frontmostApplication
-            let held = CGEventSource.flagsState(.combinedSessionState).intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl])
-            return KeyScene(isLocked: Session.isLocked || !Session.isOnScreen,
-                            front: front?.processIdentifier == process ? front?.bundleIdentifier : nil, allowed: allowed,
-                            hasAccess: AXIsProcessTrusted(), secureInput: IsSecureEventInputEnabled(), modifierHeld: !held.isEmpty, focus: focus)
-        }
         // The app is asked only once nothing else speaks against a key. That may take it a moment, so the rest is
         // looked at again afterwards.
-        let first = scene(nil)
+        let first = glance(keys, in: process, allowed: allowed)
         guard first.refusal(of: keys) == .unknown, let focus = Focus.read(in: process) else { return first }
-        return scene(focus)
+        var scene = glance(keys, in: process, allowed: allowed)
+        scene.focus = focus
+        return scene
     }
+
+    func bar(in process: pid_t) -> PageBar.Sight { PageBar.find(in: process) }
 
     /// Straight to the process that was looked at. A key that went the way of the keyboard's own would go to
     /// whatever has come to the front since.
@@ -86,6 +96,49 @@ struct RealSeekKeyboard: SeekKeyboard {
     }
 }
 
+/// Questions to another app through Accessibility that have one deadline between them, so that an app that hangs
+/// costs that long and no longer.
+struct Questions {
+    private let deadline: Double
+
+    init(within seconds: Double) { deadline = ProcessInfo.processInfo.systemUptime + seconds }
+
+    /// Gives the next question about a thing what is left of the time. False if nothing is.
+    func isTime(for thing: AXUIElement) -> Bool {
+        let left = deadline - ProcessInfo.processInfo.systemUptime
+        guard left > 0 else { return false }
+        AXUIElementSetMessagingTimeout(thing, Float(left))
+        return true
+    }
+
+    /// One answer for each name, nil where the thing has no such thing. No answers at all if it did not say.
+    func ask(_ thing: AXUIElement, _ names: [String]) -> [CFTypeRef?]? {
+        var answers: CFArray?
+        guard isTime(for: thing), AXUIElementCopyMultipleAttributeValues(thing, names as CFArray, [], &answers) == .success,
+              let answers = answers as? [CFTypeRef], answers.count == names.count else { return nil }
+        return answers
+    }
+
+    static func element(_ answer: CFTypeRef?) -> AXUIElement? {
+        answer.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+    }
+
+    /// Whether an error means that the thing has no such thing, and not that nobody answered.
+    static func isNone(_ error: AXError) -> Bool { ![.cannotComplete, .invalidUIElement, .apiDisabled, .failure].contains(error) }
+
+    static func point(_ answer: CFTypeRef?) -> CGPoint? {
+        guard let answer, CFGetTypeID(answer) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        return AXValueGetValue(answer as! AXValue, .cgPoint, &point) ? point : nil
+    }
+
+    static func size(_ answer: CFTypeRef?) -> CGSize? {
+        guard let answer, CFGetTypeID(answer) == AXValueGetTypeID() else { return nil }
+        var size = CGSize.zero
+        return AXValueGetValue(answer as! AXValue, .cgSize, &size) ? size : nil
+    }
+}
+
 extension Focus {
     /// How long an app gets to say what has the keyboard in it, in seconds and for all the questions together. A
     /// choice of feel, as for a player.
@@ -99,24 +152,10 @@ extension Focus {
     /// it, what kind the first few things in it are, and the same of what the caret stands in. No name, no text, no value
     /// and no address is asked for.
     static func read(in process: pid_t) -> Focus? {
-        let deadline = ProcessInfo.processInfo.systemUptime + toAnswer
-        /// Gives the next question about a thing what is left of the time. False if nothing is.
-        func isTime(for thing: AXUIElement) -> Bool {
-            let left = deadline - ProcessInfo.processInfo.systemUptime
-            guard left > 0 else { return false }
-            AXUIElementSetMessagingTimeout(thing, Float(left))
-            return true
-        }
-        /// One answer for each name, nil where the thing has no such thing. No answers at all if it did not say.
-        func ask(_ thing: AXUIElement, _ names: String...) -> [CFTypeRef?]? {
-            var answers: CFArray?
-            guard isTime(for: thing), AXUIElementCopyMultipleAttributeValues(thing, names as CFArray, [], &answers) == .success,
-                  let answers = answers as? [CFTypeRef], answers.count == names.count else { return nil }
-            return answers
-        }
-        func element(_ answer: CFTypeRef?) -> AXUIElement? {
-            answer.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
-        }
+        let questions = Questions(within: toAnswer)
+        func isTime(for thing: AXUIElement) -> Bool { questions.isTime(for: thing) }
+        func ask(_ thing: AXUIElement, _ names: String...) -> [CFTypeRef?]? { questions.ask(thing, names) }
+        func element(_ answer: CFTypeRef?) -> AXUIElement? { Questions.element(answer) }
         func kind(_ answers: [CFTypeRef?]?) -> Kind? {
             (answers?[0] as? String).map { Kind(role: $0, subrole: answers?[1] as? String) }
         }
@@ -128,7 +167,7 @@ extension Focus {
             // role is enough for some versions. The others wait until the page itself is, and what is in the middle of
             // the window leads to it. The answer comes a moment later, so the next look finds it.
             if let window = element(ask(app, kAXFocusedWindowAttribute)?[0]), let place = ask(window, kAXPositionAttribute, kAXSizeAttribute),
-               let corner = point(place[0]), let size = size(place[1]), isTime(for: app) {
+               let corner = Questions.point(place[0]), let size = Questions.size(place[1]), isTime(for: app) {
                 var middle: AXUIElement?
                 AXUIElementCopyElementAtPosition(app, Float(corner.x + size.width / 2), Float(corner.y + size.height / 2), &middle)
                 if let middle { _ = ask(middle, kAXRoleAttribute) }
@@ -146,8 +185,7 @@ extension Focus {
             next = element(answers[2])
         }
 
-        /// Whether an error means that the thing has no such thing, and not that nobody answered.
-        func isNone(_ error: AXError) -> Bool { ![.cannotComplete, .invalidUIElement, .apiDisabled, .failure].contains(error) }
+        func isNone(_ error: AXError) -> Bool { Questions.isNone(error) }
         var children: CFArray?
         guard isTime(for: thing) else { return nil }
         let error = AXUIElementCopyAttributeValues(thing, kAXChildrenAttribute as CFString, 0, 8, &children)
@@ -191,17 +229,5 @@ extension Focus {
         // Last, since the keyboard may have gone elsewhere while all this was asked.
         guard let focused = ask(thing, kAXFocusedAttribute) else { return nil }
         return Focus(kind: own, isFocused: focused[0] as? Bool ?? false, takesText: takesText, around: around, inside: inside)
-    }
-
-    private static func point(_ answer: CFTypeRef?) -> CGPoint? {
-        guard let answer, CFGetTypeID(answer) == AXValueGetTypeID() else { return nil }
-        var point = CGPoint.zero
-        return AXValueGetValue(answer as! AXValue, .cgPoint, &point) ? point : nil
-    }
-
-    private static func size(_ answer: CFTypeRef?) -> CGSize? {
-        guard let answer, CFGetTypeID(answer) == AXValueGetTypeID() else { return nil }
-        var size = CGSize.zero
-        return AXValueGetValue(answer as! AXValue, .cgSize, &size) ? size : nil
     }
 }

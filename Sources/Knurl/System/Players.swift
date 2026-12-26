@@ -38,6 +38,8 @@ enum Players {
 
     /// For the seek keys: whether a video that was moved a moment ago is there still. Only on `queue`.
     static var video = VideoMemory()
+    /// For the seek bar of a page: the ones that were no use. Only on `queue`.
+    static var bars = BarMemory()
 
     /// Which player a slide moves and where it is, and when that was. Waits for the players: only on `queue`.
     /// `pressable` are the apps whose seek keys may be pressed. No other is looked at for a video.

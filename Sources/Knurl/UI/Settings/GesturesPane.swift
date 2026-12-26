@@ -174,16 +174,18 @@ extension SettingsRootView {
                     let name = Apps.name(of: app.id) ?? app.id
                     Toggle(isOn: Binding(get: { store.settings.seekKeyApps.contains(app.id) },
                                          set: { if $0 { store.settings.seekKeyApps.insert(app.id) } else { store.settings.seekKeyApps.remove(app.id) } })) {
-                        label(app.id, name, "Knurl presses \(name)'s own seek keys. Nobody has tried it in \(name) yet.")
+                        label(app.id, name, (app.place == .page ? "Knurl steps the seek bar of the page in front, or presses \(name)'s own seek keys."
+                                                                : "Knurl presses \(name)'s own seek keys.") + " Nobody has tried it in \(name) yet.")
                     }
                 }
                 if !store.settings.seekKeyApps.isEmpty, !permissions.accessibility { grantRow("Pressing keys needs Accessibility access") }
             } header: {
                 Text("Video in other apps")
             } footer: {
-                Text("These apps do not say where their video is. While one plays in the app in front, a slide presses that app's "
-                     + "own left and right arrow keys, one step at a time. Before each step Knurl asks the app what kind of thing "
-                     + "has the keyboard, and presses nothing if it names a text field or does not answer.")
+                Text("A page in a browser may show a seek bar that says where its video is. A slide steps that bar, and the meter "
+                     + "shows the video like a track. Where there is none, a slide over a video that plays presses the app's own left "
+                     + "and right arrow keys, one step at a time. Before each key Knurl asks the app what kind of thing has the "
+                     + "keyboard, and presses nothing if it names a text field or does not answer.")
             }
             .disabled(pinned != nil)
         }

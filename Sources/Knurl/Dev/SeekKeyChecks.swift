@@ -7,15 +7,55 @@ import os
 /// A thing on a page that does not exist. It lives in the self-test's own process, in no window, and the self-test
 /// asks this very process about it through Accessibility. So the code that asks is the real one and no other app
 /// hears of it.
-private final class MadeUpThing: NSAccessibilityElement {
+final class MadeUpThing: NSAccessibilityElement {
     var isFocused = true
     /// What may be set in something that is being written: its value, as Safari says, or the selection, as Chrome does.
     var settable: Selector?
     var editableAncestor: MadeUpThing?
     /// What the caret of its page stands in, if there is one.
     var caret: MadeUpThing?
-    /// How long it takes to say of one thing whether that may be set.
+    /// How long it takes to say of one thing whether that may be set, or to say one thing about a slider.
     var delay = 0.0
+    /// What a page hands out when it is asked for the controls on it. nil if it does not answer that.
+    var controls: [MadeUpThing]?
+    /// Controls of a page that cannot be seen on it, such as a player further down that nobody has scrolled to. A
+    /// browser hands these out only to a question that does not ask for what can be seen.
+    var unseen: [MadeUpThing] = []
+    /// The steps that a slider was asked to make: forward, or back.
+    var steps: [Bool] = []
+    /// What any of these things was asked for, by name, of the things that the checks watch for: what a thing is called,
+    /// where it is from and what is written in it, and of a slider where it stands and its own words for that. macOS
+    /// asks for these through the methods below, and for a word of the browsers' own through the old way in.
+    static var asked: Set<String> = []
+
+    override func accessibilityTitle() -> String? { Self.asked.insert("AXTitle"); return super.accessibilityTitle() }
+    override func accessibilityLabel() -> String? { Self.asked.insert("AXDescription"); return super.accessibilityLabel() }
+    override func accessibilityHelp() -> String? { Self.asked.insert("AXHelp"); return super.accessibilityHelp() }
+    override func accessibilityURL() -> URL? { Self.asked.insert("AXURL"); return super.accessibilityURL() }
+    override func accessibilityDocument() -> String? { Self.asked.insert("AXDocument"); return super.accessibilityDocument() }
+    override func accessibilitySelectedText() -> String? { Self.asked.insert("AXSelectedText"); return super.accessibilitySelectedText() }
+    override func accessibilityPlaceholderValue() -> String? { Self.asked.insert("AXPlaceholderValue"); return super.accessibilityPlaceholderValue() }
+    override func accessibilityRoleDescription() -> String? { Self.asked.insert("AXRoleDescription"); return super.accessibilityRoleDescription() }
+    override func accessibilityValueDescription() -> String? { Self.asked.insert("AXValueDescription"); return super.accessibilityValueDescription() }
+    override func accessibilityValue() -> Any? {
+        Self.asked.insert("AXValue")
+        if accessibilityRole() == .slider { Thread.sleep(forTimeInterval: delay) }
+        return super.accessibilityValue()
+    }
+
+    /// A slider as a browser describes one: where it stands, between nought and what, its own words for that, and how wide it is.
+    static func slider(_ value: Any, of most: Double, says: String?, width: Double) -> MadeUpThing {
+        let slider = MadeUpThing("AXSlider")
+        slider.setAccessibilityValue(value)
+        slider.setAccessibilityMinValue(0)
+        slider.setAccessibilityMaxValue(most)
+        slider.setAccessibilityValueDescription(says)
+        slider.setAccessibilityFrame(NSRect(x: 0, y: 0, width: width, height: 8))
+        return slider
+    }
+
+    override func accessibilityPerformIncrement() -> Bool { steps.append(true); return true }
+    override func accessibilityPerformDecrement() -> Bool { steps.append(false); return true }
 
     init(_ role: String, _ subrole: String? = nil, _ children: [MadeUpThing] = []) {
         super.init()
@@ -47,6 +87,7 @@ private final class MadeUpThing: NSAccessibilityElement {
     }
     @available(macOS, deprecated: 10.10)
     override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+        Self.asked.insert(attribute.rawValue)
         switch attribute.rawValue {
         case "AXEditableAncestor": return editableAncestor
         case kAXSelectedTextMarkerRangeAttribute where caret != nil:
@@ -58,15 +99,62 @@ private final class MadeUpThing: NSAccessibilityElement {
     @available(macOS, deprecated: 10.10)
     override func accessibilityParameterizedAttributeNames() -> [NSAccessibility.ParameterizedAttribute] {
         super.accessibilityParameterizedAttributeNames() + (caret == nil ? [] : [.init(rawValue: kAXUIElementForTextMarkerParameterizedAttribute)])
+            + (controls == nil ? [] : [.init(rawValue: "AXUIElementsForSearchPredicate")])
     }
     @available(macOS, deprecated: 10.10)
     override func accessibilityAttributeValue(_ attribute: NSAccessibility.ParameterizedAttribute, forParameter parameter: Any?) -> Any? {
-        attribute.rawValue == kAXUIElementForTextMarkerParameterizedAttribute ? caret : super.accessibilityAttributeValue(attribute, forParameter: parameter)
+        Self.asked.insert(attribute.rawValue)
+        if attribute.rawValue == "AXUIElementsForSearchPredicate", let controls {
+            // As a browser answers: what can be seen if that is what was asked for, and no more things than were asked for.
+            let wanted = parameter as? [String: Any] ?? [:]
+            return Array((controls + (wanted["AXVisibleOnly"] as? Bool == true ? [] : unseen)).prefix(wanted["AXResultsLimit"] as? Int ?? .max))
+        }
+        return attribute.rawValue == kAXUIElementForTextMarkerParameterizedAttribute ? caret : super.accessibilityAttributeValue(attribute, forParameter: parameter)
     }
 }
 
-/// An app that does not exist, with a video in it. It notes down the keys it is given, and none is pressed anywhere.
-private final class MadeUpKeyboard: SeekKeyboard {
+/// An app that does not exist, with a video in it. It notes down the keys and the steps it is given, and none is
+/// pressed or made anywhere.
+final class MadeUpKeyboard: SeekKeyboard {
+    /// The seek bar of a page that does not exist, like the one that was measured: what it says is old, until a step
+    /// comes by itself. A moment after that it says where the video is. Its video plays if the app shows one.
+    struct Bar {
+        var video = 100.0, length = 634.0, stride = 5.0
+        var says = 0.0
+        /// How long after a step that came by itself the bar says where the video is. nil if it never does.
+        var lag: Double? = 0.03
+        /// Whether the browser makes a step at all.
+        var takesSteps = true
+        /// Whether the browser gives its bar numbers, or its words alone.
+        var hasNumbers = true
+        /// After so many steps the page shows no bar any more.
+        var goneAfter = Int.max
+        /// The steps it was asked to make, and when.
+        var steps: [(forward: Bool, time: Double)] = []
+        fileprivate var fresh: (at: Double, says: Double)?
+        fileprivate var asOf: Double?
+
+        func place(at now: Double, plays: Bool) -> Double { plays ? min(length, video + max(0, now - (asOf ?? now))) : video }
+
+        fileprivate mutating func said(at now: Double) -> SeekBar.Said? {
+            guard steps.count < goneAfter else { return nil }
+            asOf = asOf ?? now
+            if let fresh, now >= fresh.at { (says, self.fresh) = (fresh.says, nil) }
+            func words(_ seconds: Double) -> String { "\(Int(seconds) / 60) Minutes \(Int(seconds) % 60) Seconds" }
+            return SeekBar.Said(value: hasNumbers ? says : .nan, least: 0, most: hasNumbers ? length : 0, says: "\(words(says)) of \(words(length))", width: 700)
+        }
+
+        fileprivate mutating func step(_ forward: Bool, at now: Double, plays: Bool) -> Bool {
+            guard steps.count < goneAfter else { return false }
+            let byItself = now - (steps.last?.time ?? -.infinity) >= 0.09
+            steps.append((forward, now))
+            guard takesSteps else { return false }
+            (video, asOf) = (min(length, max(0, place(at: now, plays: plays) + (forward ? stride : -stride))), now)
+            if byItself, let lag { fresh = (now + lag, video.rounded(.down)) }
+            return true
+        }
+    }
+
     struct State {
         var isInFront = true, showsVideo = true, isLocked = false, secureInput = false
         /// What has the keyboard, by how often it was asked before.
@@ -79,6 +167,10 @@ private final class MadeUpKeyboard: SeekKeyboard {
         var pressed: String { keys.map(\.key).joined() }
         /// When it last said what has the keyboard, and how long after that each key came.
         var lookedAt = 0.0, sinceLook: [Double] = []
+        /// The seek bar that its page shows, if it shows one.
+        var bar: Bar?
+        /// So often it says that its page is not described yet. And how often it was asked for the bar.
+        var unread = 0, searches = 0
     }
     let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -103,6 +195,22 @@ private final class MadeUpKeyboard: SeekKeyboard {
             let now = ProcessInfo.processInfo.systemUptime
             $0.keys.append((key.label, now))
             $0.sinceLook.append(now - $0.lookedAt)
+        }
+    }
+    func glance(_ keys: SeekKeys, in process: pid_t, allowed: Set<String>) -> KeyScene {
+        state.withLockUnchecked {
+            KeyScene(isLocked: $0.isLocked, front: $0.isInFront ? keys.id : nil, allowed: allowed, hasAccess: true, secureInput: $0.secureInput,
+                     modifierHeld: false, focus: nil)
+        }
+    }
+    func bar(in process: pid_t) -> PageBar.Sight {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        return state.withLockUnchecked { state in
+            state.searches += 1
+            guard state.searches > state.unread else { return .unread }
+            guard let said = state.bar?.said(at: now()) else { return .nothing }
+            return .bar(PageBar(said: { self.state.withLockUnchecked { $0.bar?.said(at: now()) } },
+                                step: { forward in self.state.withLockUnchecked { $0.bar?.step(forward, at: now(), plays: $0.showsVideo) ?? false } }), said)
         }
     }
 }

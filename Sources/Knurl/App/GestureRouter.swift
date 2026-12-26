@@ -23,16 +23,19 @@ final class GestureRouter {
         var slide: ScrubSlide
         /// The same finger, for an app in front that is moved with its own keys.
         var jog: JogSlide
+        /// The same finger again, for a page in that app that shows a seek bar, which is stepped.
+        var stepped: SteppedSlide
         let stirred = DispatchSemaphore(value: 0)
         /// Whether the overlay has shown this one.
         var isShown = false
-        /// The player it moves, once one has answered. The meter shows that one's mark.
-        var player: Player?
+        /// The player it moves, once one has answered, or the browser whose page is stepped. The meter shows that one's mark.
+        var app: String?
 
-        init(edge: PadEdge, slide: ScrubSlide, jog: JogSlide) {
+        init(edge: PadEdge, slide: ScrubSlide, jog: JogSlide, stepped: SteppedSlide) {
             self.edge = edge
             self.slide = slide
             self.jog = jog
+            self.stepped = stepped
         }
     }
 
@@ -55,6 +58,7 @@ final class GestureRouter {
             let now = ProcessInfo.processInfo.systemUptime
             oldValue.slide.lifted(at: now)
             oldValue.jog.lifted(at: now)
+            oldValue.stepped.lifted(at: now)
             oldValue.stirred.signal()
         }
     }
@@ -213,17 +217,23 @@ final class GestureRouter {
         let pad = MultitouchBridge.shared.slideGeometry
         let usable = (edge.isVertical ? pad.heightMM : pad.widthMM) * EngineConfig().usableSpan
         let scrub = Scrub(edge: edge, slide: ScrubSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time),
-                          jog: JogSlide(edgeMM: usable, sensitivity: settings.sensitivity))
+                          jog: JogSlide(edgeMM: usable, sensitivity: settings.sensitivity),
+                          stepped: SteppedSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time))
         active = nil
         self.scrub = scrub
         // The app in front as the slide begins. By the time a slow player lets this slide have its turn it may be another.
         let pinned = settings.playbackPlayer, front = Players.front(), pressable = settings.seekKeyApps
         Players.queue.async { [queue] in
             let (choice, asOf) = Players.choose(pinned: pinned, front: front, pressable: pressable)
-            if case let .press(keys) = choice { return self.jog(scrub, with: keys, pinned: pinned) }
-            guard case let .scrub(player, reading) = choice else { return queue.async { self.giveUp(scrub, choice) } }
-            queue.sync { self.found(player, reading, asOf: asOf, for: scrub) }
-            self.lead(player, from: reading, along: scrub)
+            switch choice {
+            case let .press(keys): self.jog(scrub, with: keys, pinned: pinned, plays: true)
+            // A video that is paused keeps no display awake, so nothing says that it is there. Its page may show its seek bar still.
+            case let .noVideo(keys): self.jog(scrub, with: keys, pinned: pinned, plays: false)
+            case let .scrub(player, reading):
+                queue.sync { self.found(player, reading, asOf: asOf, for: scrub) }
+                self.lead(player, from: reading, along: scrub)
+            default: queue.async { self.giveUp(scrub, choice) }
+            }
         }
     }
 
@@ -266,47 +276,67 @@ final class GestureRouter {
         }
     }
 
-    /// The place that is about to be sent, worked out now. A quick flick can be over before the player has answered. It
-    /// counts in full, and is shown for as long as any other as it goes out, unless the next slide has the overlay by now.
+    /// The place that is about to be sent, worked out now.
     private func stepAlong(_ scrub: Scrub, at time: Double) -> ScrubSlide.Step {
         let step = scrub.slide.step(at: time)
-        if case .send = step, !scrub.isShown, self.scrub == nil, active == nil, settings.showHUD, let playhead = scrub.slide.playhead {
-            scrub.isShown = true
-            let edge = scrub.edge, player = scrub.player?.id
-            DispatchQueue.main.async {
-                HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead, mark: player.flatMap(Apps.mark(of:)))
-                HUD.shared.endMeter()
-            }
-        }
+        if case .send = step { showInPassing(scrub, scrub.slide.playhead) }
         return step
+    }
+
+    /// A quick flick can be over before anybody has said where the track is. It counts in full, and is shown for as long
+    /// as any other as it goes out, unless the next slide has the overlay by now.
+    private func showInPassing(_ scrub: Scrub, _ playhead: Playhead?) {
+        guard !scrub.isShown, self.scrub == nil, active == nil, settings.showHUD, let playhead else { return }
+        scrub.isShown = true
+        let edge = scrub.edge, app = scrub.app
+        DispatchQueue.main.async {
+            HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead, mark: app.flatMap(Apps.mark(of:)))
+            HUD.shared.endMeter()
+        }
     }
 
     /// The log is told that an edge scrubs and why one does not, here and below, and neither which player it is nor where
     /// that stands: its last lines go into reports that people post.
     private func found(_ player: Player, _ reading: PlayerReading, asOf time: Double, for scrub: Scrub) {
         scrub.slide.answered(reading, by: player, at: time)
-        scrub.player = player
+        scrub.app = player.id
         Log.add(.action, "\(scrub.edge.title) slide → playback position" + (scrub.slide.playhead == nil ? ": the player answered too late" : ""))
         guard self.scrub === scrub else { return }
-        scrub.isShown = true
         Haptics.tick(.begin)
-        show(scrub, beginning: true)
+        show(scrub)
     }
 
-    /// The app in front takes seek keys. It is looked at afresh for every single one, and once as the slide begins: so
-    /// whatever speaks against a key is said at once, and a browser that describes its pages only when it is asked
-    /// has a head start. Runs on the players' queue, like everything that waits for another app.
-    private func jog(_ scrub: Scrub, with keys: SeekKeys, pinned: String?) {
+    /// The app in front takes seek keys. Where its page shows a seek bar, the video is moved by that instead: a step at
+    /// a time, as a key does it, but the bar says where the video is, so the overlay can show it. `plays` is whether a
+    /// video plays there. One that is paused is moved by its bar and never by a key.
+    ///
+    /// The app is looked at afresh for every single step and key, and once as the slide begins: so whatever speaks
+    /// against one is said at once, and a browser that describes its pages only when it is asked has a head start.
+    /// Runs on the players' queue, like everything that waits for another app.
+    private func jog(_ scrub: Scrub, with keys: SeekKeys, pinned: String?, plays: Bool) {
         func now() -> Double { ProcessInfo.processInfo.systemUptime }
         func step() -> JogSlide.Step { queue.sync { scrub.jog.step(at: now()) } }
         func stop(_ why: KeyScene.Refusal) { queue.async { self.giveUp(scrub, .press(keys), because: why) } }
-        guard let process = SeekKeys.keyboard.process(of: keys) else { return stop(.notInFront) }
-        /// The apps that get keys as Settings stand now. None do any more if Knurl was switched off, the edge given another
-        /// job or a player picked since the slide began. `pinned` is what was picked then, which pinned nothing: no
-        /// player, or one that has left this Mac.
-        func allowed() -> Set<String> {
-            queue.sync { settings.enabled && settings[scrub.edge] == .playback && settings.playbackPlayer == pinned ? settings.seekKeyApps : [] }
+        func noVideo() { queue.async { self.giveUp(scrub, .noVideo(keys)) } }
+        guard let process = SeekKeys.keyboard.process(of: keys) else { return plays ? stop(.notInFront) : noVideo() }
+        /// The apps that get steps and keys as Settings stand now. None do any more if Knurl was switched off, the edge
+        /// given another job or a player picked since the slide began. `pinned` is what was picked then, which pinned
+        /// nothing: no player, or one that has left this Mac. On the router's queue.
+        func switchedOn() -> Set<String> {
+            settings.enabled && settings[scrub.edge] == .playback && settings.playbackPlayer == pinned ? settings.seekKeyApps : []
         }
+        func allowed() -> Set<String> { queue.sync(execute: switchedOn) }
+        // An app that may not be stepped is not asked for its page either.
+        if let why = SeekKeys.keyboard.glance(keys, in: process, allowed: allowed()).refusal(ofAStepIn: keys) { return plays ? stop(why) : noVideo() }
+        // An app that shows its video in a window of its own has no page to ask.
+        if keys.place == .page, let (bar, reading) = seekBar(in: process, plays: plays, for: scrub) {
+            switch self.step(bar, from: reading, along: scrub, in: process, with: keys, switchedOn: switchedOn) {
+            case .done: return
+            case let .refused(why): return stop(why)
+            case .noUse: break
+            }
+        }
+        guard plays else { return noVideo() }
         /// nil if a key may be pressed now. An app that does not say what has the keyboard is asked again for a while.
         func refusal() -> KeyScene.Refusal? {
             let asked = now()
@@ -337,6 +367,113 @@ final class GestureRouter {
         }
     }
 
+    /// How a seek bar came out: it took the slide to its end, something spoke against a step, or it is no use, and
+    /// the keys are to do it.
+    private enum Stepped { case done, refused(KeyScene.Refusal), noUse }
+
+    /// The seek bar of the page in front, if it shows one that is worth stepping, and what it says. A browser that has
+    /// not described its page yet is asked again for a while. Runs on the players' queue.
+    private func seekBar(in process: pid_t, plays: Bool, for scrub: Scrub) -> (bar: PageBar, reading: PlayerReading)? {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        let asked = now()
+        guard !Players.bars.isDeaf(process, at: asked) else { return nil }
+        while true {
+            switch SeekKeys.keyboard.bar(in: process) {
+            case let .bar(bar, said):
+                guard let reading = SeekBar.reading(of: said, isPlaying: plays), !Players.bars.isUseless(reading.length, in: process) else { return nil }
+                return (bar, reading)
+            case .nothing: return nil
+            case .unread:
+                // The finger may be long gone by now, and then nobody would know what moves the video.
+                guard now() - asked < PageBar.patience, !queue.sync(execute: { scrub.stepped.isTooLate(at: now()) }) else { return nil }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+        }
+    }
+
+    /// Steps the video along its seek bar until the slide is over, and asks the bar where each step took it. The app
+    /// is looked at before every single step, and Settings with it: a step is not to go out on what was true before
+    /// the router was kept busy. Runs on the players' queue.
+    private func step(_ bar: PageBar, from reading: PlayerReading, along scrub: Scrub, in process: pid_t, with keys: SeekKeys,
+                      switchedOn: () -> Set<String>) -> Stepped {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        /// The bar is no use for this video. It is not asked again while its page shows the same one.
+        func giveUp(neverAnswered: Bool) { Players.bars.gaveUp(on: reading.length, in: process, neverAnswered: neverAnswered, at: now()) }
+        queue.sync {
+            scrub.stepped.found(reading, at: now())
+            scrub.app = keys.id
+            // The log is told that a page's bar is stepped, and neither in which app nor where the video stands.
+            Log.add(.action, "\(scrub.edge.title) slide → playback position, by the seek bar of the page in front")
+            if self.scrub === scrub { Haptics.tick(.begin) }
+        }
+        var hasAnswered = false, hasStepped = false
+        while true {
+            let (step, isOn) = queue.sync { (scrub.stepped.step(at: now()), switchedOn().contains(keys.id)) }
+            switch step {
+            case .over:
+                let (isDeaf, isWild, isLost) = queue.sync { (scrub.stepped.isDeaf, scrub.stepped.isWild, scrub.stepped.isLost) }
+                if isDeaf {
+                    giveUp(neverAnswered: true)
+                    queue.sync { Log.add(.action, "\(scrub.edge.title) slide → the seek bar does not say where a step takes the video, so the keys do it") }
+                    return .noUse
+                }
+                // A bar that went before it had answered a single step would end every slide over its video after one step.
+                if isWild || isLost && !hasAnswered { giveUp(neverAnswered: false) }
+                if isWild || isLost {
+                    queue.async {
+                        self.lost(scrub, because: isWild ? "the seek bar threw the video too far for a step, so the keys do it from here on"
+                                                         : "the seek bar is gone, or it is the bar of another video")
+                    }
+                }
+                return .done
+            case let .wait(seconds):
+                // A video that plays runs on under a finger that rests, and so does what is shown of it.
+                if scrub.stirred.wait(timeout: .now() + (seconds ?? 0.25)) == .timedOut, seconds == nil { queue.async { self.show(scrub) } }
+            case .read:
+                let said = bar.said().flatMap { SeekBar.reading(of: $0, isPlaying: reading.isPlaying) }
+                let answers = queue.sync {
+                    scrub.stepped.said(said, at: now())
+                    self.showStepped(scrub)
+                    return scrub.stepped.playhead(at: now()) != nil
+                }
+                if answers, !hasAnswered {
+                    hasAnswered = true
+                    Players.bars.answered(in: process)
+                }
+            case let .step(count):
+                guard isOn else { return .refused(.notSwitchedOn) }
+                for _ in 0..<abs(count) {
+                    if let why = SeekKeys.keyboard.glance(keys, in: process, allowed: [keys.id]).refusal(ofAStepIn: keys) { return .refused(why) }
+                    guard bar.step(count > 0) else {
+                        // A bar that takes no step at all is one for the keys. One that took some is gone.
+                        guard hasStepped else {
+                            giveUp(neverAnswered: true)
+                            return .noUse
+                        }
+                        queue.async { self.lost(scrub, because: "the seek bar is gone, or it is the bar of another video") }
+                        return .done
+                    }
+                    hasStepped = true
+                    Thread.sleep(forTimeInterval: SteppedSlide.gap)
+                }
+                // A video that is paused is not taken to be playing for having been moved.
+                if reading.isPlaying { Players.video.pressed(in: process, at: now()) }
+                queue.sync {
+                    scrub.stepped.stepped(count, at: now())
+                    Log.add(.action, "\(scrub.edge.title) slide → the seek bar, \(abs(count)) \(abs(count) == 1 ? "step" : "steps") \(count > 0 ? "forward" : "back")")
+                    if self.scrub === scrub { Haptics.tick(.detent) }
+                    self.showStepped(scrub)
+                }
+            }
+        }
+    }
+
+    /// What a stepped video shows: its meter, from the moment its page has said where it is.
+    private func showStepped(_ scrub: Scrub) {
+        if self.scrub === scrub { return show(scrub) }
+        showInPassing(scrub, scrub.stepped.playhead(at: ProcessInfo.processInfo.systemUptime))
+    }
+
     private func pressed(forward: Bool, by scrub: Scrub, in keys: SeekKeys) {
         let tick = scrub.jog.pressed(forward: forward, at: ProcessInfo.processInfo.systemUptime)
         let edge = scrub.edge, told = keys.told(scrub.jog.net), isDown = self.scrub === scrub
@@ -350,7 +487,9 @@ final class GestureRouter {
     private func follow(_ scrub: Scrub, by delta: Double, to position: Double, at time: Double) {
         scrub.jog.moved(by: delta)
         let before = scrub.slide.playhead
-        switch scrub.slide.moved(by: delta, to: position, at: time) {
+        // One of the three moves something, and the other two say nothing.
+        let tick = scrub.slide.moved(by: delta, to: position, at: time), end = scrub.stepped.moved(by: delta, to: position, at: time)
+        switch tick ?? end {
         case .limit: Haptics.tick(.limit)
         case .detent: Haptics.tick(.detent)
         case nil: break
@@ -360,13 +499,16 @@ final class GestureRouter {
         show(scrub)
     }
 
-    private func show(_ scrub: Scrub, beginning: Bool = false) {
-        guard self.scrub === scrub, let playhead = scrub.slide.playhead else { return }
-        let edge = scrub.edge, overshoot = scrub.slide.overshoot, showHUD = settings.showHUD, player = scrub.player?.id
+    /// The meter, for a player that is led and for a page that is stepped. The first time it shows, it begins.
+    private func show(_ scrub: Scrub) {
         let now = ProcessInfo.processInfo.systemUptime
+        guard self.scrub === scrub, let playhead = scrub.slide.playhead ?? scrub.stepped.playhead(at: now) else { return }
+        let overshoot = scrub.slide.playhead == nil ? scrub.stepped.overshoot : scrub.slide.overshoot
+        let edge = scrub.edge, showHUD = settings.showHUD, app = scrub.app, beginning = !scrub.isShown
+        scrub.isShown = true
         DispatchQueue.main.async {
             if showHUD, beginning {
-                HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead, mark: player.flatMap(Apps.mark(of:)))
+                HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead, mark: app.flatMap(Apps.mark(of:)))
             }
             if showHUD { HUD.shared.updateMeter(playhead: playhead, overshoot: overshoot) }
             TouchFeed.shared.slide = .init(edge: edge, target: .playback, level: playhead.share(at: now), seconds: playhead.place(at: now))
@@ -411,9 +553,9 @@ final class GestureRouter {
     }
 
     /// The player quit under the finger, is at another track by now, was taken away from Knurl in System Settings, or
-    /// has said nothing for a second.
-    private func lost(_ scrub: Scrub) {
-        Log.add(.action, "\(scrub.edge.title) slide → the player has quit, is at another track, may not be controlled any more or does not answer")
+    /// has said nothing for a second. Or the seek bar of a page is no more, which is `why` then.
+    private func lost(_ scrub: Scrub, because why: String = "the player has quit, is at another track, may not be controlled any more or does not answer") {
+        Log.add(.action, "\(scrub.edge.title) slide → \(why)")
         guard self.scrub === scrub else { return }
         MultitouchBridge.shared.refusePointerHold()
         endScrub()

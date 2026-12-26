@@ -44,7 +44,7 @@ extension SettingsRootView {
                         }
                     } label: {
                         Text("Accessibility access")
-                        Text("Keeps corner clicks from reaching other apps, and sends media keys, shortcuts and seek keys. "
+                        Text("Keeps corner clicks from reaching other apps, sends media keys, shortcuts and seek keys, and steps a page's seek bar. "
                             + "Levels, players and mute work without it.")
                         if !permissions.accessibility {
                             Text("If System Settings already shows Knurl switched on, that was for an earlier copy of "
