@@ -398,7 +398,7 @@ final class GestureRouter {
                       switchedOn: () -> Set<String>) -> Stepped {
         func now() -> Double { ProcessInfo.processInfo.systemUptime }
         /// The bar is no use for this video. It is not asked again while its page shows the same one.
-        func giveUp(neverAnswered: Bool) { Players.bars.gaveUp(on: reading.length, in: process, neverAnswered: neverAnswered, at: now()) }
+        func giveUp(neverAnswered: Bool) { Players.bars.gaveUp(on: reading.length, in: process, neverAnsweredAt: neverAnswered ? now() : nil) }
         queue.sync {
             scrub.stepped.found(reading, at: now())
             scrub.app = keys.id

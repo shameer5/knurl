@@ -181,6 +181,45 @@ private func said(_ value: Double, _ most: Double, _ says: String, least: Double
         #expect(SeekBar.reading(of: said(.nan, 0, "1 Minute 31 Seconds")) == nil)
     }
 
+    /// A point, a comma or a thin space between two digits makes one number of them, as in a price, a mark out of
+    /// five or a count in the thousands. One number is no time, however it is written.
+    @Test func digitsWithAPointOrACommaBetweenThemAreOneNumber() throws {
+        #expect(SeekBar.reading(of: said(3, 5, "3.0 of 5.0")) == nil)
+        #expect(SeekBar.reading(of: said(50, 100, "50.0 of 100.0")) == nil)
+        #expect(SeekBar.reading(of: said(1000, 5000, "1,000 of 5,000")) == nil)
+        #expect(SeekBar.reading(of: said(0, 1000, "$0 to $1,000")) == nil)
+        #expect(SeekBar.reading(of: said(3.5, 5, "3,5 von 5,0")) == nil)
+        #expect(SeekBar.reading(of: said(1000, 5000, "1\u{202F}000 sur 5\u{202F}000")) == nil)
+        #expect(SeekBar.reading(of: said(1000, 5000, "1\u{A0}000 von 5\u{A0}000")) == nil)
+        #expect(SeekBar.reading(of: said(1000, 5000, "1'000 von 5'000")) == nil)
+        #expect(SeekBar.reading(of: said(1000, 5000, "١٬٠٠٠ / ٥٬٠٠٠")) == nil)
+        // Nor where a browser gives no numbers to hold the words to.
+        #expect(SeekBar.reading(of: said(.nan, 0, "3.0 of 5.0")) == nil)
+        #expect(SeekBar.reading(of: said(.nan, 0, "$10.00 to $50.00")) == nil)
+        #expect(SeekBar.reading(of: said(.nan, 0, "1,000 of 5,000")) == nil)
+        // A time that is written to the tenth of a second is still one.
+        let fine = try #require(SeekBar.reading(of: said(45.2, 360.5, "0:45.2 of 6:00.5")))
+        #expect(abs(fine.position - 45.2) < 0.01)
+        #expect(abs(fine.length - 360.5) < 0.01)
+        let comma = try #require(SeekBar.reading(of: said(45.2, 360.5, "0:45,2 / 6:00,5")))
+        #expect(abs(comma.length - 360.5) < 0.01)
+    }
+
+    /// What that costs: a time whose parts stand apart by a point, an apostrophe or one space is one number too. Its
+    /// bar is not read, and not read wrongly either: no time has a tenth of a minute in front of its seconds.
+    @Test func aTimeWrittenWithPointsOrOneSpaceIsLeftAlone() throws {
+        #expect(SeekBar.reading(of: said(25, 634, "0.25 / 10.34")) == nil)
+        #expect(SeekBar.reading(of: said(25, 634, "0'25 / 10'34")) == nil)
+        #expect(SeekBar.reading(of: said(25, 634, "0:25 10:34")) == nil)
+        #expect(SeekBar.reading(of: said(.nan, 0, "0.25 / 10.34")) == nil)
+        #expect(SeekBar.reading(of: said(.nan, 0, "0:25 10:34")) == nil)
+        #expect(SeekBar.reading(of: said(.nan, 0, "1:02 03:04 of 2:00:00")) == nil)
+        // Two signs between two digits part them, and so does anything that is none of those signs.
+        #expect(try #require(SeekBar.reading(of: said(25, 634, "0:25, 10:34"))).length == 634)
+        #expect(try #require(SeekBar.reading(of: said(25, 634, "0:25  10:34"))).length == 634)
+        #expect(try #require(SeekBar.reading(of: said(.nan, 0, "0:25/10:34"))).length == 634)
+    }
+
     @Test func aMinuteHasSixtySeconds() {
         #expect(SeekBar.reading(of: said(75, 634, "0:75 of 10:34")) == nil)
     }
@@ -255,6 +294,9 @@ private struct Page {
 
     func place(at time: Double) -> Double { isPlaying ? min(length, video + rate * max(0, time - asOf)) : video }
 
+    /// Its video is where it was made to be at this time, and plays on from then.
+    mutating func begins(at time: Double) { asOf = time }
+
     mutating func step(_ count: Int, at time: Double) {
         let byItself = time - (steps.last?.time ?? -.infinity) >= 0.09
         steps.append((count, time))
@@ -322,6 +364,7 @@ private func run(_ finger: Finger, over page: Page, mode: SlideMode = .relative,
                  goneAfter: Double? = nil, longerAfter: Double? = nil, for longest: Double = 8) -> Outcome {
     let start = 100.0
     var page = page, time = start, next = 0, isFound = false, isLifted = false
+    page.begins(at: start)
     var slide = SteppedSlide(edgeMM: 100, mode: mode, sensitivity: sensitivity, at: start)
     var outcome = Outcome(page: page, slide: slide)
     func bar() -> PlayerReading? {
@@ -655,19 +698,36 @@ private func bar(_ position: Double, of length: Double = 634) -> PlayerReading? 
     }
 
     /// A bar that has answered and then stops, as one did while its video was loading: every step that was measured
-    /// arrived all the same, so the steps go on, one at a time and each given its time, and are counted. The slide is
-    /// not given up. But steps that wait like this do not go on long after the finger has gone.
+    /// arrived all the same. So once it is known how far a step goes, the steps go on and are counted, and the slide
+    /// is not given up.
     @Test func aBarThatStopsAnsweringIsSteppedOnByTheCount() {
+        var page = Page(video: 100)
+        page.answers = 3
+        let outcome = run(.slides(60, at: 20), over: page)
+        #expect(outcome.slide.stride == 5)
+        #expect(!outcome.slide.isLost)
+        #expect(!outcome.slide.isDeaf)
+        #expect(outcome.page.sent == [1, 1, 1, 1, 1, 1])
+        #expect(outcome.off == 0)
+        #expect(outcome.isOver)
+    }
+
+    /// Before that, nothing says where a step takes the video: a count would be a guess at how far one goes. Two
+    /// steps in a row that go unanswered, and the bar is given up for the keys, though it had answered one.
+    @Test func butNotBeforeItIsKnownHowFarAStepGoes() {
         var page = Page(video: 100)
         page.answers = 1
         let outcome = run(.slides(60, at: 300), over: page)
-        #expect(!outcome.slide.isLost)
-        #expect(!outcome.slide.isDeaf)
-        #expect(outcome.page.sent.count >= 4)
-        #expect(outcome.page.sent.allSatisfy { $0 == 1 })
-        #expect(outcome.off == 0)
+        #expect(outcome.slide.isDeaf)
+        #expect(!outcome.slide.mayStandAtItsStart)
+        #expect(outcome.page.sent == [1, 1, 1])
         #expect(outcome.isOver)
-        #expect(outcome.endedAt - 100 < 0.3 + ScrubSlide.patience + SteppedSlide.follow)
+        // One answer that was late is none that is missing: the next one is in time, and the count starts again.
+        var late = Page(video: 100)
+        late.lags = [0.05, 0.45, 0.45, 0.05]
+        #expect(run(.slides(60, at: 300), over: late).slide.isDeaf)
+        late.lags = [0.05, 0.45, 0.05, 0.45, 0.05]
+        #expect(!run(.slides(60, at: 300), over: late).slide.isDeaf)
     }
 
     /// A slider that the browser itself moves goes a twentieth of the film on a step: six minutes of two hours. The
@@ -680,6 +740,85 @@ private func bar(_ position: Double, of length: Double = 634) -> PlayerReading? 
         #expect(outcome.isOver)
         #expect(outcome.page.sent == [1, 1])
         #expect(outcome.slide.stride == nil)
+    }
+
+    /// Steps that are seconds apart say nothing about the stride, since nobody knows how fast the video played
+    /// between them. But one that took the video six minutes is known for it all the same: no speed does that.
+    @Test func aStepThatThrowsTheVideoFarIsKnownUnderASlowFingerToo() {
+        var page = Page(video: 600)
+        (page.length, page.stride) = (7200, 360)
+        let outcome = run(.slides(40, at: 8), over: page, for: 12)
+        #expect(outcome.slide.isWild)
+        #expect(outcome.isOver)
+        #expect(outcome.page.sent == [1, 1])
+        var playing = page
+        playing.isPlaying = true
+        #expect(run(.slides(40, at: 8), over: playing, for: 12).page.sent == [1, 1])
+    }
+
+    /// The bar said 631 of 634 as it was found. Wherever the video is by now, it is no earlier, so the first step
+    /// forward would go into its end as surely as a later one.
+    @Test func theFirstStepDoesNotGoIntoTheEndEither() {
+        #expect(run(.slides(30, at: 20), over: Page(video: 631, bar: 631)).page.sent == [])
+        // Back from there is another matter.
+        #expect(run(.slides(-30, at: 20), over: Page(video: 631, bar: 631)).page.video == 616)
+    }
+
+    /// A bar whose step is too short to tell from a video that plays. It answered once, because it was old, and
+    /// after that it says a second more each time. Two such steps and it is given up, before the meter is far out.
+    @Test func aBarWhoseStepIsTooShortToTellIsGivenUpThoughItAnsweredOnce() {
+        var page = Page(video: 300, bar: 0)
+        (page.isPlaying, page.stride) = (true, 1)
+        let outcome = run(.slides(60, at: 300), over: page)
+        #expect(outcome.slide.isDeaf)
+        #expect(outcome.page.sent == [1, 1, 1])
+        // The meter had begun by then. It shows nothing more: the keys move the video from here.
+        #expect(!outcome.shown.isEmpty)
+        #expect(outcome.slide.playhead(at: outcome.endedAt) == nil)
+    }
+
+    /// At its start a video goes nowhere on a step back, and its bar has nothing new to say. A bar that takes no
+    /// step at all looks the same from here, so the keys do the rest of the slide. But it says nothing about the
+    /// bar, and whoever remembers bars that were no use is told so.
+    @Test func stepsBackAtTheStartSayNothingAboutTheBar() {
+        let atTheStart = run(.slides(-30, at: 20), over: Page(video: 0, bar: 0))
+        #expect(atTheStart.slide.isDeaf)
+        #expect(atTheStart.slide.mayStandAtItsStart)
+        #expect(atTheStart.page.sent == [-1, -1])
+        // One that plays a few seconds in, with a bar that still says the start, is sent there and says the start again.
+        var playing = Page(video: 3, bar: 0)
+        playing.isPlaying = true
+        let sentThere = run(.slides(-30, at: 20), over: playing)
+        #expect(sentThere.slide.isDeaf)
+        #expect(sentThere.slide.mayStandAtItsStart)
+        #expect(sentThere.page.place(at: sentThere.endedAt) < 2)
+        // Forward from the start is another matter, and so is back from anywhere else.
+        var mute = Page(video: 0, bar: 0)
+        mute.isMute = true
+        let forward = run(.slides(30, at: 20), over: mute)
+        #expect(forward.slide.isDeaf)
+        #expect(!forward.slide.mayStandAtItsStart)
+        var further = Page(video: 300, bar: 120)
+        further.isMute = true
+        #expect(!run(.slides(-30, at: 20), over: further).slide.mayStandAtItsStart)
+        // And a bar that answers is not deaf for having stood at the start.
+        #expect(!run(.slides(30, at: 20), over: Page(video: 0, bar: 0)).slide.isDeaf)
+    }
+
+    /// What a flick still owes is stepped after the finger has lifted, for a while and no longer: after that nobody
+    /// would know any more what moves the video. The meter is not left pointing at what was let go.
+    @Test func aRunDoesNotGoOnLongAfterTheFingerHasGone() throws {
+        var page = Page(video: 100)
+        page.length = 7200
+        // From one end of the edge to the other, with the level under the finger: 1,350 steps and more.
+        let outcome = run(.slides(90, at: 600, from: 0.05), over: page, mode: .absolute, for: 30)
+        #expect(outcome.isOver)
+        let last = try #require(outcome.page.steps.last).time - 100
+        #expect(last < 0.17 + SteppedSlide.runOn + 0.1)
+        // It did go on after the finger had lifted, further than steps that wait for their answer would have.
+        #expect(last > 0.17 + ScrubSlide.patience)
+        #expect(outcome.page.sent.reduce(0, +) > 300)
+        #expect(outcome.off == 0)
     }
 
     @Test func aBarThatIsGoneEndsIt() {
@@ -731,6 +870,55 @@ private func bar(_ position: Double, of length: Double = 634) -> PlayerReading? 
         #expect(back.page.sent.first == 1)
         #expect(abs(back.page.video - 63.4) <= 2.5)
         #expect(back.off == 0)
+    }
+
+    /// With the level under the finger, a finger that rests has put the video where it points, and the video plays
+    /// on from there as it does in a player. It is not held back, nor stepped back to where the finger still is.
+    @Test func aFingerThatRestsWhereItPointsLetsTheVideoPlayOn() {
+        var page = Page(video: 100)
+        page.isPlaying = true
+        var finger = Finger.slides(30, at: 100, from: 0.2)
+        finger.liftedAt += 10
+        let outcome = run(finger, over: page, mode: .absolute, for: 14)
+        #expect(outcome.page.sent.allSatisfy { $0 > 0 })
+        #expect(outcome.page.steps.allSatisfy { $0.time - 100 < 2 })
+        #expect(outcome.page.place(at: outcome.endedAt) > 320)
+        // At the start of the edge it goes to the start of the video once, and plays from there.
+        var late = Page(video: 42, bar: 42)
+        late.isPlaying = true
+        var back = Finger.slides(-6, at: 100, from: 0.06)
+        back.liftedAt += 6
+        let atStart = run(back, over: late, mode: .absolute, for: 9)
+        #expect(atStart.page.steps.allSatisfy { $0.time - 100 < 2 })
+        #expect(atStart.page.sent.allSatisfy { $0 < 0 })
+        #expect(atStart.page.place(at: atStart.endedAt) > 4)
+        #expect(atStart.page.place(at: atStart.endedAt) < 12)
+    }
+
+    /// The bar is old and says the start, the video is minutes in, and the finger points at the start. Nothing says
+    /// how far that is until a step has gone out, so one does, and then the video goes there.
+    @Test func aFingerThatPointsWhereAnOldBarStandsStillGetsThere() {
+        var page = Page(video: 300, bar: 0)
+        page.isPlaying = true
+        let outcome = run(.slides(-20, at: 100, from: 0.2), over: page, mode: .absolute)
+        #expect(!outcome.page.sent.isEmpty)
+        #expect(outcome.page.place(at: outcome.endedAt) < 10)
+        // And further in, where the finger comes down on the very place that the old bar says and stays: nothing
+        // seems to be owed. The first step goes back, since the video is no earlier than its bar said.
+        var mid = Page(video: 400, bar: 317)
+        mid.isPlaying = true
+        let down = Finger(moves: [(0.008, 1, 0.5)], liftedAt: 3)
+        let there = run(down, over: mid, mode: .absolute)
+        #expect(there.page.sent.first == -1)
+        #expect(abs(there.page.place(at: there.endedAt) - 317) < 8)
+        // A video that is where its bar says takes that step and the one back again, and no more.
+        var right = Page(video: 317, bar: 317)
+        let still = run(down, over: right, mode: .absolute)
+        #expect(still.page.sent == [-1, 1])
+        #expect(still.page.video == 317)
+        // A finger that has not moved points nowhere.
+        right.isPlaying = true
+        #expect(run(Finger(moves: [], liftedAt: 3), over: right, mode: .absolute).page.sent == [])
     }
 
     @Test func aVideoThatHasPlayedToItsEndIsLeftAlone() {
@@ -813,26 +1001,26 @@ private func bar(_ position: Double, of length: Double = 634) -> PlayerReading? 
     /// answered, and none that did, it is left to its keys for a while.
     @Test func aBrowserWhoseBarsNeverAnswerIsLeftToItsKeys() {
         var memory = BarMemory()
-        memory.gaveUp(on: 634, in: 7, neverAnswered: true, at: 100)
+        memory.gaveUp(on: 634, in: 7, neverAnsweredAt: 100)
         #expect(!memory.isDeaf(7, at: 101))
-        memory.gaveUp(on: 300, in: 7, neverAnswered: true, at: 200)
+        memory.gaveUp(on: 300, in: 7, neverAnsweredAt: 200)
         #expect(memory.isDeaf(7, at: 201))
         #expect(!memory.isDeaf(8, at: 201))
         // It gets another try later, and one more bar that does not answer puts that off again.
         #expect(!memory.isDeaf(7, at: 200 + BarMemory.retry + 1))
-        memory.gaveUp(on: 120, in: 7, neverAnswered: true, at: 1000)
+        memory.gaveUp(on: 120, in: 7, neverAnsweredAt: 1000)
         #expect(memory.isDeaf(7, at: 1000 + BarMemory.retry - 1))
     }
 
     @Test func butNotOneInWhichABarHasAnswered() {
         var memory = BarMemory()
-        memory.gaveUp(on: 634, in: 7, neverAnswered: true, at: 100)
-        memory.gaveUp(on: 300, in: 7, neverAnswered: true, at: 200)
+        memory.gaveUp(on: 634, in: 7, neverAnsweredAt: 100)
+        memory.gaveUp(on: 300, in: 7, neverAnsweredAt: 200)
         memory.answered(in: 7)
         #expect(!memory.isDeaf(7, at: 201))
         // Those two bars are no use still.
         #expect(memory.isUseless(634, in: 7))
-        memory.gaveUp(on: 120, in: 7, neverAnswered: true, at: 300)
+        memory.gaveUp(on: 120, in: 7, neverAnsweredAt: 300)
         #expect(!memory.isDeaf(7, at: 301))
         // A bar that threw its video is no sign of a browser that takes no steps.
         var wild = BarMemory()
