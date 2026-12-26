@@ -620,15 +620,16 @@ extension HUD {
         }
         let size = CGSize(width: 480, height: 300)
         // The mark of every player that is on this Mac: on the glass where a track begins, on what is filled further in,
-        // and upright. For a developer to look at. The marks are the apps' own, and none of these pictures is Knurl's to publish.
+        // and upright. For a developer to look at. The marks are the apps' own, and none of these pictures is Knurl's to
+        // publish, so a run draws them only when it names them.
         let marks = Player.all.flatMap { player -> [Snapshot.Spec] in
             guard let mark = Apps.mark(of: player.id) else { return [] }
             let name = "hud-mark-" + (Apps.name(of: player.id) ?? player.id).lowercased().replacingOccurrences(of: " ", with: "-")
             return [
-                Snapshot.Spec(name + "-start", size: size) { scrub(.bottom, at: 4, of: 225, mark: mark) },
-                Snapshot.Spec(name, size: size) { scrub(.bottom, at: 83, of: 225, mark: mark) },
-                Snapshot.Spec(name + "-upright", size: size) { scrub(.right, at: 83, of: 225, mark: mark) },
-                Snapshot.Spec(name + "-upright-film", size: size) { scrub(.right, at: 5025, of: 7384, mark: mark) },
+                Snapshot.Spec(name + "-start", size: size, onlyWhenNamed: true) { scrub(.bottom, at: 4, of: 225, mark: mark) },
+                Snapshot.Spec(name, size: size, onlyWhenNamed: true) { scrub(.bottom, at: 83, of: 225, mark: mark) },
+                Snapshot.Spec(name + "-upright", size: size, onlyWhenNamed: true) { scrub(.right, at: 83, of: 225, mark: mark) },
+                Snapshot.Spec(name + "-upright-film", size: size, onlyWhenNamed: true) { scrub(.right, at: 5025, of: 7384, mark: mark) },
             ]
         }
         return marks + [

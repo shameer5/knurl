@@ -105,6 +105,13 @@ extension SelfTest {
                   && withName.hasSuffix(String(plain.dropFirst(title.count + 1))),
               "with a mark: \(withName) | with none: \(plain)")
 
+        // The pictures that hold another app's mark are a developer's to look at and nobody's to publish.
+        let unasked = Snapshot.chosen(from: HUD.snapshots, []).map(\.name), asked = Snapshot.chosen(from: HUD.snapshots, ["hud-mark"]).map(\.name)
+        check("a run of every picture leaves out those with a player's mark, and a run that names them draws them",
+              !unasked.contains { $0.hasPrefix("hud-mark") } && unasked.contains("hud-scrub-song")
+                  && !asked.isEmpty && asked.allSatisfy { $0.hasPrefix("hud-mark") },
+              "\(unasked.filter { $0.hasPrefix("hud-mark") }.count) drawn unasked, \(asked.count) when named")
+
         // On the meter, at the start of a track, where nothing of it is filled yet and nothing else is white but the symbol.
         // The mark is of a colour that nothing else there has. A picture keeps colours its own way, so the count is of
         // whatever is far more red and blue than green.

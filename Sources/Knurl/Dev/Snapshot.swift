@@ -13,11 +13,14 @@ enum Snapshot {
     struct Spec {
         let name: String
         let size: CGSize
+        /// Left out of a run of every picture: it shows something that is not Knurl's to publish.
+        let onlyWhenNamed: Bool
         let view: () -> AnyView
 
-        init<V: View>(_ name: String, size: CGSize, @ViewBuilder _ view: @escaping () -> V) {
+        init<V: View>(_ name: String, size: CGSize, onlyWhenNamed: Bool = false, @ViewBuilder _ view: @escaping () -> V) {
             self.name = name
             self.size = size
+            self.onlyWhenNamed = onlyWhenNamed
             self.view = { AnyView(view()) }
         }
     }
@@ -37,6 +40,12 @@ enum Snapshot {
     static var all: [Spec] {
         HUD.snapshots + trackpad + SettingsRootView.snapshots + OnboardingRootView.snapshots
             + DebugConsoleView.snapshots + PadStyleSheet.snapshots + ReadmeShots.snapshots
+    }
+
+    /// The pictures of `specs` that a run draws: those whose name begins with one of `prefixes`, and with none given
+    /// all but the ones that are drawn only when named.
+    static func chosen(from specs: [Spec], _ prefixes: [String]) -> [Spec] {
+        specs.filter { spec in prefixes.isEmpty ? !spec.onlyWhenNamed : prefixes.contains(where: { spec.name.hasPrefix($0) }) }
     }
 
     private static var trackpad: [Spec] {
@@ -84,7 +93,7 @@ enum Snapshot {
         // A view may tick when it sees a gesture; nothing here was made by a finger.
         Haptics.enabled = false
         var written = 0
-        for spec in all where prefixes.isEmpty || prefixes.contains(where: { spec.name.hasPrefix($0) }) {
+        for spec in chosen(from: all, Array(prefixes)) {
             for dark in appearances {
                 let suffix = appearances.count > 1 || !dark ? (dark ? "-dark" : "-light") : ""
                 let file = output.appendingPathComponent(spec.name + suffix + ".png")
