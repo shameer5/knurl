@@ -4,6 +4,10 @@ What changed in each version of Knurl. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+Knurl tells you when a newer version is out, unlocks from a lock screen that has gone dark, hears taps on one spot that it used to refuse, and closes two holes around the unlock password. It shows its overlay in front of the lock screen, lights a tapped corner on the trackpad drawing, and its disk image opens as a window of its own. It is the first release signed with the project's own certificate, so that macOS can take the next one for the same app. An edge can also scrub what is playing: a media player that you connect, whose round mark the meter then shows, or, switched on for each app, a video in a browser or in IINA. Neither has been tried with a real player or a real browser yet.
+
 ### Added
 
 - **Scrubbing.** An edge can be set to the playback position, and a slide along it then moves the playhead of Music, Spotify, TV, QuickTime Player or VLC: slowly for a few seconds at a time, quickly to get across the track. It moves the player in front, or else the one that plays behind, or always the one picked in Settings. The meter shows how far the track has got and how long it is, beside the round mark of the player it moves, which is cut from that app's icon on your Mac, and VoiceOver is told the player's name. No edge does this until you set one to it. Written against the players' scripting dictionaries, and not yet tried with a real player.
@@ -68,5 +72,6 @@ The first version.
 - Unlocking has not been run at a real lock screen, and brightness has not been run against a real external monitor.
 - Tried on one Mac only: a MacBook Air (13-inch, M4) on macOS 26.
 
-[Unreleased]: https://github.com/shameer5/knurl/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/shameer5/knurl/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/shameer5/knurl/releases/tag/v0.2.0
 [0.1.0]: https://github.com/shameer5/knurl/releases/tag/v0.1.0

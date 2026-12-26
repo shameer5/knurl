@@ -245,7 +245,7 @@ enum Glossary {
         terms: [
             Term(name: "Update check", alsoSaid: ["check for updates", "is there a new version"],
                  meaning: "One question to GitHub: which release of Knurl is the latest. Knurl asks it once every \(n(UpdateCheck.interval / 3600)) hours while the switch is on, and whenever it is told to. Every copy asks in the same words: the question names no version, no Mac and nobody. It is the only thing Knurl uses the network for, and nothing is downloaded or installed.",
-                 whereToLook: "Settings, General, Updates. Updater.swift. Dev build: --pretend-update 0.2.0 answers every check with that version and asks nothing of GitHub."),
+                 whereToLook: "Settings, General, Updates. Updater.swift. Dev build: --pretend-update 9.0.0 answers every check with that version and asks nothing of GitHub."),
             Term(name: "Standing", alsoSaid: ["update state"],
                  meaning: "What Knurl knows after a check: a newer release is available, it is up to date, or it does not know. Up to date is said for \(n(UpdateCheck.freshness / 3600)) hours after an answer and no longer. A newer release stays on offer however old the answer.",
                  whereToLook: "UpdateCheck.swift, standing."),
