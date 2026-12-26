@@ -130,4 +130,187 @@ private func isTheTile(_ mark: RoundMark) -> Bool {
         }))
         #expect(abs(found.x - 40) <= 0.5 && abs(found.y - 50) <= 0.5 && (17...20).contains(found.radius))
     }
+
+    /// A tile is cut inside its rim, which macOS draws lighter, and no further in than that takes.
+    @Test func aTileIsCutInsideItsRimAndNoFurther() throws {
+        let found = try #require(mark(of: picture { x, y in onTile(x, y) ? black : nil }))
+        #expect(found.radius < 51 - 1 && found.radius > 51 * 0.94)
+    }
+
+    /// A drawn edge is soft: over two pixels here the disc turns into its tile. The disc is still found, and what is
+    /// shown of it has none of the mix in it.
+    @Test func aDiscWithASoftEdgeIsFoundWithNoneOfItsEdge() throws {
+        func share(_ x: Double, _ y: Double) -> Double { min(max((37 - hypot(x - 64, y - 64)) / 2, 0), 1) }
+        let found = try #require(mark(of: picture { x, y in
+            guard onTile(x, y) else { return nil }
+            let disc = share(x, y)
+            return (UInt8(30 * disc), UInt8(215 * disc), UInt8(96 * disc))
+        }))
+        #expect((33...36).contains(found.radius))
+        var mixed = 0
+        for row in 0..<128 {
+            for column in 0..<128 {
+                let (x, y) = (Double(column) + 0.5, Double(row) + 0.5)
+                if hypot(x - found.x, y - found.y) <= found.radius, share(x, y) < 0.75 { mixed += 1 }
+            }
+        }
+        #expect(mixed == 0)
+    }
+
+    /// Chrome's: a disc with a shadow under it. The shadow is met two and a half pixels before the disc is whole, and
+    /// the disc is still the mark.
+    @Test func aDiscWithAShadowUnderItIsTheMark() throws {
+        let found = try #require(mark(of: picture { x, y in
+            let far = hypot(x - 64, y - 64)
+            if far <= 36 { return green }
+            guard onTile(x, y) else { return nil }
+            return far <= 38.5 && y > 64 ? (60, 60, 60) : black
+        }))
+        #expect((33...36).contains(found.radius))
+    }
+
+    /// A tile whose colour goes round like a colour wheel has no colour of its own to tell a disc from, and stays a tile.
+    @Test func aTileOfManyColoursIsCutAsATile() throws {
+        let found = try #require(mark(of: picture { x, y in
+            guard onTile(x, y) else { return nil }
+            let turn = atan2(y - 64, x - 64)
+            func part(_ shift: Double) -> UInt8 { UInt8(127.5 + 127.5 * cos(turn + shift)) }
+            return (part(0), part(2 * .pi / 3), part(4 * .pi / 3))
+        }))
+        #expect(isTheTile(found))
+    }
+
+    /// A disc nearly as wide as its tile, with a tail that reaches the tile's rim. Cut at the disc it would lose the tail.
+    @Test func aWideDiscWithATailToTheRimKeepsItsTile() throws {
+        let found = try #require(mark(of: picture { x, y in
+            let tail = x > 64 && abs(y - 64) < 7
+            return inDisc(x, y, 45.5) || tail && onTile(x, y) ? green : onTile(x, y) ? black : nil
+        }))
+        #expect(isTheTile(found))
+    }
+
+    /// A disc need not be large to be the sign: one that is four tenths as wide as its tile.
+    @Test func aSmallDiscOnAPlainTileIsTheMark() throws {
+        let found = try #require(mark(of: picture { x, y in inDisc(x, y, 20) ? green : onTile(x, y) ? black : nil }))
+        #expect((17...20).contains(found.radius))
+    }
+
+    /// A dot in the middle of a tile, a fifth as wide as the tile, is not looked for.
+    @Test func aDotInTheMiddleKeepsItsTile() throws {
+        let found = try #require(mark(of: picture { x, y in inDisc(x, y, 10) ? green : onTile(x, y) ? black : nil }))
+        #expect(isTheTile(found))
+    }
+
+    /// A tile with a small nick in its rim is still a tile.
+    @Test func aTileWithANickInItsRimIsStillATile() throws {
+        let found = try #require(mark(of: picture { x, y in
+            onTile(x, y) && !(x > 104 && abs(y - 64) < 4.5) ? black : nil
+        }))
+        #expect(isTheTile(found))
+    }
+
+    /// A disc with a small notch in its edge is still the mark, notch and all.
+    @Test func aDiscWithANotchInItsEdgeIsTheMark() throws {
+        let found = try #require(mark(of: picture { x, y in
+            inDisc(x, y, 38) && !(x > 94 && abs(y - 64) < 4.5) ? green : onTile(x, y) ? black : nil
+        }))
+        #expect((35...38).contains(found.radius))
+    }
+
+    /// macOS draws the rim of a tile lighter than the tile. The rim is not taken for the tile's colour, and the tile
+    /// is not taken for a disc on it.
+    @Test func theLighterRimOfATileIsNotItsColour() throws {
+        let found = try #require(mark(of: picture { x, y in
+            guard onTile(x, y) else { return nil }
+            if inDisc(x, y, 30) { return green }
+            let (acrossX, acrossY) = (abs(x - 64), abs(y - 64))
+            let inside = acrossX <= 49 && acrossY <= 49 && hypot(max(acrossX - 28, 0), max(acrossY - 28, 0)) <= 21
+            return inside ? black : (110, 110, 110)
+        }))
+        #expect((27...30).contains(found.radius))
+    }
+
+    /// A disc may be nearly as wide as its tile: Arc's sign begins at 0.84 of the half width.
+    @Test func aDiscNearlyAsWideAsItsTileIsTheMark() throws {
+        let found = try #require(mark(of: picture { x, y in inDisc(x, y, 44) ? green : onTile(x, y) ? black : nil }))
+        #expect((41...44).contains(found.radius))
+    }
+
+    /// A piece of something three pixels outside the disc: cut at the disc it would be lost, so the tile stays.
+    @Test func whatStandsJustOutsideTheDiscKeepsTheTile() throws {
+        let found = try #require(mark(of: picture { x, y in
+            let far = hypot(x - 64, y - 64), piece = far > 33 && far < 36 && x > 64 && abs(y - 64) < 12
+            return inDisc(x, y, 30) || piece ? green : onTile(x, y) ? black : nil
+        }))
+        #expect(isTheTile(found))
+    }
+
+    /// A tile that is shaded from top to bottom, as many are, still counts as plain.
+    @Test func aDiscOnAShadedTileIsTheMark() throws {
+        let found = try #require(mark(of: picture { x, y in
+            let shade = UInt8(60 + (y - 64) * 0.55)
+            return inDisc(x, y, 38) ? green : onTile(x, y) ? (shade, shade, shade) : nil
+        }))
+        #expect((35...38).contains(found.radius))
+    }
+
+    /// A disc need not be far from its tile's colour to be seen: a dark grey one on black.
+    @Test func aDiscNotFarFromItsTilesColourIsTheMark() throws {
+        let found = try #require(mark(of: picture { x, y in inDisc(x, y, 38) ? (80, 80, 80) : onTile(x, y) ? (20, 20, 20) : nil }))
+        #expect((35...38).contains(found.radius))
+    }
+
+    /// A round shape with a piece out of it is drawn most of the way round and is still no tile.
+    @Test func aShapeWithAPieceMissingIsNoTile() {
+        #expect(mark(of: picture { x, y in
+            let angle = atan2(y - 64, x - 64) * 180 / .pi
+            return inDisc(x, y, 51) && !(angle > -80 && angle < -10) ? green : nil
+        }) == nil)
+    }
+
+    /// A disc with a quarter of it missing is no disc, and cut round it would show a hole.
+    @Test func aDiscWithAPieceMissingKeepsItsTile() throws {
+        let found = try #require(mark(of: picture { x, y in
+            inDisc(x, y, 38) && !(x > 64 && y > 64) ? green : onTile(x, y) ? black : nil
+        }))
+        #expect(isTheTile(found))
+    }
+
+    /// A disc on a tile of two colours is not looked for: the tile's other colour is met first.
+    @Test func aDiscOnATileOfTwoColoursKeepsItsTile() throws {
+        let found = try #require(mark(of: picture { x, y in
+            inDisc(x, y, 30) ? green : onTile(x, y) ? (x < 64 ? (20, 20, 20) : (200, 200, 200)) : nil
+        }))
+        #expect(isTheTile(found))
+    }
+
+    /// The circles are looked at every four degrees, and up to two points of a circle may differ. So a line from the
+    /// disc to the rim that is thinner than that is not seen, and goes.
+    @Test func aThinLineBesideTheDiscIsNotSeen() throws {
+        let found = try #require(mark(of: picture { x, y in
+            inDisc(x, y, 30) || x > 64 && x < 112 && abs(y - 64) < 1.5 ? green : onTile(x, y) ? black : nil
+        }))
+        #expect((27...30).contains(found.radius))
+    }
+
+    /// Under sixteen pixels across there is too little to tell a disc from its tile.
+    @Test func aSpeckHasNoMark() {
+        #expect(mark(of: picture { x, y in
+            abs(x - 40) < 2 && abs(y - 50) < 2 ? (abs(x - 40) < 1 && abs(y - 50) < 1 ? white : black) : nil
+        }) == nil)
+        #expect(mark(of: picture { x, y in abs(x - 40) < 6 && abs(y - 50) < 6 ? black : nil }) == nil)
+    }
+
+    /// A size whose bytes cannot be counted in a whole number is no picture, and no reason to stop.
+    @Test func aSizeTooLargeToCountHasNoMark() {
+        #expect(RoundMark(in: [], width: .max, height: .max) == nil)
+        #expect(RoundMark(in: [0, 0, 0, 255], width: .max / 2, height: 4) == nil)
+    }
+
+    /// What is drawn need not be square. The circle that is cut stays inside it.
+    @Test func theCircleOfATileThatIsNotSquareStaysInsideIt() throws {
+        let found = try #require(mark(of: picture { _, y in y < 120 ? black : nil }))
+        #expect(found.y - found.radius >= 0 && found.y + found.radius <= 120)
+        #expect(found.x - found.radius >= 0 && found.x + found.radius <= 128)
+    }
 }

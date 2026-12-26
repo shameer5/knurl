@@ -6,6 +6,21 @@ import Foundation
 /// know the app by, and the tile around it is cut away: Spotify's green disc, without its black. Every other icon keeps
 /// its tile, cut round. A sign that is no disc would lose a part, and one drawn for its tile's colour could not be read
 /// on the meter, which is light where it is filled and dark where it is not.
+///
+/// The numbers were set on the icons of eight apps, drawn 256 pixels wide on a MacBook Air (13-inch, M4) with
+/// macOS 26.5.2: Spotify, Music, TV, QuickTime Player, Safari, Chrome, Arc and Dia. Every tile was 206 pixels wide.
+/// Spotify, Safari and Chrome came out as their disc and the other five as their tile. What was measured there:
+/// - The lighter rim of a tile reached four pixels in. So a tile is cut at 0.96 of its half width, and its colour is
+///   read further in, at 0.92, where every one of the eight was drawn in all ninety points.
+/// - On that circle a plain tile strayed from its own colour by 39 of 255 at most, which was Music's, a shaded one.
+///   The nearest a disc came to its tile's colour was 102, Safari's. The 40 lies between, just above the first: a tile
+///   that is shaded more than Music's does not count as plain, and is kept.
+/// - A disc was whole one and a half pixels further in than where it was first met (Spotify's), two and a half
+///   (Safari's) and three (Chrome's, which has a shadow). Hence three.
+/// - One pixel inside the whole disc nothing of the tile was left, in any of the three.
+/// Chosen and not measured: that 86 of the ninety points make a whole circle, that two points may differ before
+/// something counts as met, that no disc is looked for under 0.3 of the half width, and the sixteen pixels under which
+/// nothing is. No icon of a free shape was on that Mac: the tests draw one.
 public struct RoundMark: Equatable, Sendable {
     /// The middle and the radius, in pixels from the picture's first column and its first row.
     public let x: Double, y: Double, radius: Double
@@ -16,7 +31,8 @@ public struct RoundMark: Equatable, Sendable {
     /// `pixels` is the icon row by row, four bytes to a pixel with the alpha last. nil if it stands on no tile, as an
     /// icon of a free shape did before macOS 26: nothing is cut away from that one.
     public init?(in pixels: [UInt8], width: Int, height: Int) {
-        guard width > 0, height > 0, pixels.count >= width * height * 4 else { return nil }
+        // Divided, where a size that is far too large would overflow if it were multiplied.
+        guard width > 0, height > 0, pixels.count / 4 / width >= height else { return nil }
         func isDrawn(_ x: Int, _ y: Int) -> Bool { pixels[(y * width + x) * 4 + 3] >= 128 }
         var (left, right, top, bottom) = (width, -1, height, -1)
         for y in 0..<height {
@@ -26,6 +42,9 @@ public struct RoundMark: Equatable, Sendable {
         }
         guard right >= left else { return nil }
         let half = Double(max(right - left, bottom - top) + 1) / 2
+        // Under sixteen pixels across there is too little to tell a disc from its tile, and the pixel that is taken off
+        // a disc's edge could be all of it.
+        guard half >= 8 else { return nil }
         let (middleX, middleY) = (Double(left + right + 1) / 2, Double(top + bottom + 1) / 2)
 
         /// The colours on a circle around the middle, one every four degrees. nil where nothing is drawn.
@@ -43,17 +62,23 @@ public struct RoundMark: Equatable, Sendable {
         let rim = half * 0.92
         let onRim = circle(rim).compactMap { $0 }
         guard onRim.count >= 86 else { return nil }
-        let tile = RoundMark(x: middleX, y: middleY, radius: half * Self.insideTile)
+        // What is drawn need not be square, and the circle is to stay inside it.
+        let tile = RoundMark(x: middleX, y: middleY, radius: min(half * Self.insideTile, Double(min(right - left, bottom - top) + 1) / 2))
         let colour = (0..<3).map { channel in onRim.map { $0[channel] }.sorted()[onRim.count / 2] }
         func isTile(_ other: [Int]) -> Bool { zip(other, colour).allSatisfy { abs($0 - $1) <= 40 } }
-        // ponytail: a disc on a tile of more than one colour is not looked for, and such an icon keeps its tile. Compare
-        // each circle with the tile at the same angle if an icon like that ever turns up.
-        guard onRim.filter(isTile).count >= 81 else { self = tile; return }
+        // A tile is plain where its rim has one colour all the way round. Where more than two points differ, the sign
+        // reaches the rim or the tile has more colours than one, and the icon keeps its tile.
+        // ponytail: a disc on a tile of more than one colour is not looked for. Compare each circle with the tile at
+        // the same angle if an icon like that ever turns up.
+        guard onRim.filter({ !isTile($0) }).count <= 2 else { self = tile; return }
 
         // Inwards from the rim. The first thing met has to be a disc around the middle: within three pixels, which is
-        // what a soft edge takes, the circle is no longer tile anywhere. Anything else met first would be cut off.
-        // ponytail: what stands in a corner of the tile, outside the circle that fits in it, is not seen and goes with
-        // the tile. Look at every pixel outside the disc if an icon ever keeps something there.
+        // what a soft edge or a shadow takes, the circle is no longer tile anywhere. Anything else met first would be
+        // cut off.
+        // ponytail: three things are not seen and go with the tile. What stands in a corner of the tile, outside the
+        // circle that fits in it. What is thinner than the points are apart, one every four degrees with two let
+        // through: a line from the disc to the rim, or a dot. And what reaches no more than three pixels past the
+        // disc. Look at every pixel outside the disc if an icon ever keeps something there.
         var met: Double?
         for radius in stride(from: rim, through: half * 0.3, by: -0.5) {
             let sign = circle(radius).filter { $0.map { !isTile($0) } ?? false }.count
