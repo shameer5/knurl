@@ -82,6 +82,9 @@ public struct Playhead: Equatable, Sendable {
         return ((place(at: time) - range.lowerBound) / (range.upperBound - range.lowerBound)).clamped(to: 0...1)
     }
 
+    /// The last place that a slide can take it to, in seconds from the start.
+    var latest: Double { range.upperBound }
+
     /// The track has played to its end since the player was asked. Whatever plays now is another one.
     public func hasRunOut(at time: Double) -> Bool { isPlaying && place(at: time) >= length }
 

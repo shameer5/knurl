@@ -159,13 +159,20 @@ public struct KeyScene: Equatable, Sendable {
 
     /// nil if one of `keys` may be pressed now.
     public func refusal(of keys: SeekKeys) -> Refusal? {
-        if isLocked { return .locked }
-        if front != keys.id { return .notInFront }
-        if !allowed.contains(keys.id) { return .notSwitchedOn }
-        if !hasAccess { return .noAccess }
+        if let why = refusal(ofAStepIn: keys) { return why }
         if secureInput { return .secureInput }
         if modifierHeld { return .modifierHeld }
         return focus.map { Self.refusal(of: $0, in: keys.place) } ?? .unknown
+    }
+
+    /// nil if the seek bar of the page in front in that app may be stepped now. A step goes to the bar itself and not
+    /// to whatever has the keyboard, and no key goes out. So what has the keyboard does not count here, nor a
+    /// modifier that is held: only where the Mac is and what is switched on.
+    public func refusal(ofAStepIn keys: SeekKeys) -> Refusal? {
+        if isLocked { return .locked }
+        if front != keys.id { return .notInFront }
+        if !allowed.contains(keys.id) { return .notSwitchedOn }
+        return hasAccess ? nil : .noAccess
     }
 
     /// The kinds that something is typed into.
