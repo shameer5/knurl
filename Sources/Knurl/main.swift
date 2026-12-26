@@ -14,6 +14,7 @@ case "--motion": exit(MotionProbe.run(Array(arguments.dropFirst())))
 case "--players": exit(PlayerProbe.list())
 case "--nudge": exit(PlayerProbe.nudge(Array(arguments.dropFirst())))
 case "--focus": exit(PlayerProbe.focus(Array(arguments.dropFirst())))
+case "--seekbar": exit(PlayerProbe.seekBar(Array(arguments.dropFirst())))
 case "--glossary":
     print(Glossary.markdown)
     exit(0)
