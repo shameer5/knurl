@@ -53,7 +53,7 @@ Every number in them was measured, on one MacBook Air (13-inch, M4) lying on a d
 - `DDCMessage` in `KnurlCore` builds and checks the bytes a monitor is sent and answers with.
 - `TickGate` in `KnurlCore` decides when a slide ticks: once for each tenth it crosses and once on reaching either end.
 - `Player` in `KnurlCore` is the table of media players an edge can scrub through, `ScrubScene` picks one, and `ScrubSlide` decides how far a slide goes and when the player is told. [Scrubbing](#scrubbing) has their rules.
-- `SeekKeys` in `KnurlCore` is the table of apps whose own keys move their video. `KeyScene` decides whether a key may be pressed, and `JogSlide` when. [Video in other apps](#video-in-other-apps) has their rules.
+- `SeekKeys` in `KnurlCore` is the table of apps in which Knurl moves a video that no dictionary reaches. `SeekBar` says which slider on a page is its seek bar and what that says, and `SteppedSlide` when it is stepped. `KeyScene` decides whether a step or a key may go out, and `JogSlide` when a key does. [Video in other apps](#video-in-other-apps) has their rules.
 - `ShortcutsApp` lists and runs shortcuts through `/usr/bin/shortcuts`.
 - `Unlock` keeps the login password in the keychain and types it at the lock screen. When Knurl opens with unlocking on, and when three taps find a password that cannot be read, it removes one that another copy of Knurl saved and switches unlocking off. `SavedPassword` in `KnurlCore` decides whether another copy saved it: only if the keychain refuses it (`errSecAuthFailed`) and says that it is unlocked. It also decides what Settings says of a password that cannot be read: that none is saved, that this copy cannot read it, or that the keychain is locked. Settings looks when its Gestures page opens and each time Knurl comes back to the front. [Unlocking with a tap](unlock.md) covers it.
 - `LockScreenSpace` holds the overlay in front of the lock screen. [While the Mac is locked](#while-the-mac-is-locked) covers it.
@@ -71,8 +71,9 @@ This is decided once, as the slide begins. The players are asked in this order, 
 
 1. The player picked in Settings, if one is, and no other.
 2. If none is picked, the app in front, if it is one of the five and has something loaded, playing or paused.
-3. If none is picked and a video plays in the app in front, that video, if the app's seek keys are switched on. [Video in other apps](#video-in-other-apps) says how.
+3. If none is picked and a video plays in the app in front, that video, if the app is switched on under Video in other apps. [Video in other apps](#video-in-other-apps) says how.
 4. Otherwise one that plays behind what is in front. Those that make sound on this Mac are asked first, then every other one that is open, because one that plays on a speaker in another room makes no sound here. If two of them play, it is the one that comes first in the list above.
+5. Otherwise a video that is paused on the page in front, if that app is switched on and its page shows a seek bar.
 
 A player that is paused behind another app is left alone, since nothing would show that it moved. Something without a length, such as a radio station, cannot be scrubbed.
 
@@ -115,19 +116,79 @@ These numbers are a choice of feel. The speeds were set against 31 recorded stro
 
 ### Video in other apps
 
-A browser has no dictionary to ask where its video is, and neither has IINA. They do have keys that move it, the left and right arrow keys, and Knurl can press those. It does so in no app until you switch that app on in Settings, under the players. `SeekKeys` in `KnurlCore` has a row for each app it knows: Safari, Chrome, Arc, Dia, Edge, Brave, Firefox and IINA.
+A browser has no dictionary to ask where its video is, and neither has IINA. Knurl has two ways to move a video there, and uses neither in any app until you switch that app on in Settings, under the players. `SeekKeys` in `KnurlCore` has a row for each app it knows: Safari, Chrome, Arc, Dia, Edge, Brave, Firefox and IINA.
 
-This goes out blind. No app says where its video is or whether a key moved it, so nothing here follows a playhead. Nobody has tried it on a real video yet either: [Limitations](limitations.md#never-run-for-real) says what that leaves open.
+- **The seek bar of the page.** Many players draw their seek bar as a slider that a screen reader can use. It says where the video is and how long it is, and it can be told to go a step forward or back. Where the page in front shows one, Knurl steps it, and the video scrubs like a track: the meter shows its time, its length and the browser's mark.
+- **The app's arrow keys.** Where the page shows no such bar, or the bar turns out to be no use, Knurl presses the left and right arrow keys. That goes out blind. Nobody says where the video is or whether a key moved it, so the overlay counts the presses and follows nothing. IINA has no pages, and is moved by its keys alone.
+
+The seek bar was measured on YouTube's page and on the W3C's example of a seek slider, in WebKit and outside any browser. Nobody has tried either way in a real browser yet: [Limitations](limitations.md#never-run-for-real) says what that leaves open.
+
+#### The seek bar of a page
+
+As the slide begins Knurl asks the app in front what has the keyboard and follows that out to its page. Where that leads to no page, because the address field has the keyboard or nothing says that it does, it asks what is in the middle of the window. The page is then asked for the controls that can be seen on it, which is what a screen reader asks for its list of controls, and each control for its kind. Each slider among them is asked where it stands, between what ends, how wide it is, and for its own words for where it stands.
+
+A slider is taken for a seek bar only if its words tell two times and nothing else that counts: the time gone and the whole, as "0 Minutes 25 Seconds of 10 Minutes 34 Seconds" does, or "0:45 of 6:00". Only the digits are read, so the language does not matter. The numbers have to tell the same. Either the slider counts in seconds and ends at the whole, or it stands at the same share as the two times. One that counts in seconds also says how its words are meant, so there a part of a time may be left out for being nought: the W3C's own example of a seek slider said "1 Minute 30 Seconds of 5 Minutes" at 90 of 300, and is read as that. Everywhere else the whole has to be written in minutes and seconds at least. A browser may give a page's sliders no numbers at all and nought for both ends, and then the words alone are gone by.
+
+- A slider for the volume says one number and is none. Neither is a bar that says a percentage alone, or one time.
+- Of two sliders that pass, the wider one is taken. A page with two players has two, and the bigger one is the one somebody watches.
+- A player in a frame has a page of its own. The page around it is asked, which finds what is in the frame too.
+- The page is asked for 96 controls at most. YouTube's showed 28.
+- The app has half a second for all of this together. A browser that has not described its page yet is asked again every tenth of a second, for half a second. After that the keys do it.
+
+#### How a slide steps
+
+A step is what a screen reader's "increase" and "decrease" do to a slider. On YouTube's page that was the page's own arrow key, given to the bar and to nothing else: 5 seconds, times how fast the video plays. This is what was measured of that bar, in WebKit on a MacBook Air (13-inch, M4) with macOS 26.5.2 on 26 December 2026, and the rules follow from it.
+
+- While a video plays and nobody touches it, the bar's number stands where it last was. So nothing it says is believed until a step has gone out and it has changed, and the meter shows nothing before that.
+- A step that comes by itself is answered: 10 to 160 ms later the bar says where the video is now. Knurl gives it 0.3 s. A few answers never came, one of them while the video was loading, and the step had arrived all the same.
+- Steps in quick succession all arrive, 30 with no time between them and 80 that were 5 ms apart. But the bar is left at a place that the video passed on the way, for six seconds and more. So the steps of a run are counted, and the bar is asked afresh before the next step that is read back.
+- A video that is paused takes steps and answers them like one that plays.
+
+How far a slide goes is decided as for a player: by how fast the finger moves, with the same two speeds, the same reach, the same sensitivity and the same two modes. [How far a slide goes](#how-far-a-slide-goes) has the numbers. What differs is that the video gets there in steps.
+
+- A step is made once half of one is owed. With steps of 5 s, a slow finger makes the first after 5 mm and one more every 10 mm.
+- A step by itself is read back: the bar is asked where the video is, about a hundred times a second, until it says another place or 0.3 s have passed. Two such steps are at least a tenth of a second apart.
+- A flick owes many steps at once. They go out in runs of up to ten, 5 ms apart, and the trackpad ticks once for each run.
+- The first three steps of a slide go out one at a time and are read back, however fast the finger is. The first says where the video is, and the next two how far a step goes on this page, as a multiple of 1.25 s: that is what YouTube's speeds come to. Until then a step is taken for 5 s. After a run, the next step that comes by itself is read back again, and puts right what the count got wrong.
+- The meter goes ahead of the steps, as it does over a player. It shows where the page said the video is and the whole steps that the finger has asked for since.
+- No step goes into the end of the video, where a page goes on to the next one. Back at the start a page stops by itself, so the last step back may be a short one.
+- The trackpad ticks as the bar is found, with every step, and as the finger pushes past an end.
+- What a flick still owes when the finger lifts is stepped after it. A step that would be read back is not made any more once the finger has been gone for a second.
+
+#### When the bar is no use
+
+- **It never answers.** If the bar has not said where either of the first two steps took the video, nothing here knows where that is. The arrow keys take over under the same finger, for the whole of the slide, and the overlay counts them. The two steps may have moved the video all the same.
+- **It takes no step.** If the browser refuses the first step, the keys take over at once.
+- **It throws the video.** A step that takes the video further than a minute is none. By WebKit's source, a slider that the browser moves by itself goes a twentieth of its length for a step, six minutes of a film of two hours. The slide ends there, after two steps at most, and the next one uses the keys.
+- **It is gone, or it is another video's.** A bar that does not answer any more, says another length, or no longer says two times, ends the slide. If it went before it had answered a single step, it is not tried again for that video: every slide would end after one step and show nothing. One that had answered is tried again at the next slide, since its page may only have put it away for a while.
+- A bar that was no use is not tried again while its page shows the same video. A video is known by its length and the process that shows it, and by nothing else. Sixteen are remembered, until Knurl quits.
+- After two bars in one browser that never answered, and none that did, that browser is not asked for a seek bar for ten minutes. One that carries out no step at all would otherwise cost every new video a slow slide.
+- A video that is paused is moved by its bar or not at all. Nothing but its page says that it is there, and no key is pressed for it.
+
+#### What keeps a step out of the wrong place
+
+A step goes to the seek bar itself and not to whatever has the keyboard. On YouTube's page, with the caret in the page's search field, two steps moved the video while the field heard no key and kept its caret. So what has the keyboard is not asked for a step, and neither a text field nor secure keyboard entry nor a held modifier key holds one back. This is looked at as the slide begins and again before every single step:
+
+- The Mac is not locked, and the screen is this account's.
+- The app is the one in front.
+- Knurl has Accessibility access.
+
+And this as the slide begins and again before every step that goes out by itself and every run:
+
+- The app's switch is on.
+- Knurl is on, the edge still has the playback position, and no player has been picked in Settings since the slide began.
+
+If one of these is not so, no step goes out, the slide is over, and the overlay says why. An app that may not be stepped is not asked for its page either.
 
 #### When a video plays
 
 An app that plays a video keeps the display from going to sleep, and gives macOS a name for it that it uses for nothing else. macOS lists these holds to whoever asks. Knurl looks for that one name under the process in front, as the slide begins. A video it moved less than three seconds ago counts as playing still, because the app may let the display go while it fetches the new place.
 
-A paused video is not moved, and neither is one that the app does not keep the display lit for. Safari does so only for a video with sound that is not set to repeat, Firefox only for one that has a soundtrack, and the Chromium browsers for a silent one too, if it is large enough in the page. When Knurl finds no playing video in the app in front and nothing plays behind it, the overlay says so.
+The keys move no paused video, and none that the app does not keep the display lit for. Safari does so only for a video with sound that is not set to repeat, Firefox only for one that has a soundtrack, and the Chromium browsers for a silent one too, if it is large enough in the page. Such a video is moved only by the seek bar of its page, and is taken to be paused: its meter stands still between two steps. When Knurl finds no playing video in the app in front, no seek bar on its page and nothing playing behind it, the overlay says so.
 
 #### What keeps a key out of the wrong place
 
-An arrow key moves the caret in what somebody is writing, a slider, the choice in a list. So Knurl looks at all of this as the slide begins and again before every single key, and the key goes out within a twentieth of a second of that look or the look is taken again. If one thing is not as it should be, no key is pressed, the slide is over, and the overlay says why.
+An arrow key moves the caret in what somebody is writing, a slider, the choice in a list. So where the keys do it, Knurl looks at all of this before the first key and again before every single one, and the key goes out within a twentieth of a second of that look or the look is taken again. If one thing is not as it should be, no key is pressed, the slide is over, and the overlay says why.
 
 - The Mac is not locked, and the screen is this account's. Keys at a lock screen go to the password field.
 - The app is the one in front, and its switch is on.
@@ -147,7 +208,7 @@ A page can give the arrow keys a meaning of its own and say so nowhere. Knurl ca
 
 #### How a slide presses
 
-One press for every 8 mm of finger, the first after 4.5 mm. How fast the finger moves makes no difference, nor whether slides are relative or absolute. Sensitivity does.
+Where the keys do it: one press for every 8 mm of finger, the first after 4.5 mm. How fast the finger moves makes no difference, nor whether slides are relative or absolute. Sensitivity does.
 
 | Slide | Presses |
 |---|---|
@@ -167,8 +228,10 @@ These numbers are a choice of feel too.
 #### What the app is asked and sent
 
 - What kind of thing the app itself is, and what kind of thing has the keyboard in it. Whether that says so itself, whether its text or the selection in it could be set, and whether it is part of something that can be written in. What kinds of things it is in, out to the window, and what kinds the first eight things in it are. What kind of thing the caret stands in, and whether that takes text. If the app names nothing, where its window is and what kind of thing is in the middle of it, because that makes a Chromium browser look at its page. Never a title, a text, a value or an address.
-- It has half a second for all of these together. No app is asked but the one in front, and only if its switch is on and a video plays in it.
+- For the seek bar: what kind of thing has the keyboard and what kinds it is in, out to its page. If that leads to no page, where the window is and what is in the middle of it. Of the page, the controls that can be seen on it, 96 at most, and of each its kind. Of each slider among them, where it stands, between what ends, how wide it is, and its own words for where it stands. A page can write what it likes there. Knurl reads the digits in it, the first 200 characters at most, and keeps and logs none of it. Never what a page or a control is called, an address, or anything written on the page.
+- It has half a second for all the questions of one kind together. No app is asked but the one in front, and only if its switch is on. It is asked for a seek bar when a video plays in it, and also when none does and no player is there to move instead.
 - A browser that is asked begins to keep a description of its pages, the one it keeps for VoiceOver, and that is some work for it. When it stops is up to the browser.
+- The seek bar is told to go one step forward or back, as a screen reader tells it, and asked where it stands after that. Each of these gets a quarter of a second.
 - The key goes down and up again, in the process that was asked and in no other, without any modifier.
 
 ## What keeps it from firing by accident
