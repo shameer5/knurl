@@ -202,11 +202,12 @@ enum PlayerProbe {
             Thread.sleep(forTimeInterval: 0.3)
             if let (keys, process) = inFront(), case let .bar(bar, said) = PageBar.find(in: process) { found = (keys, process, bar, said) }
         }
-        guard let (keys, process, bar, said) = found else {
+        guard let (keys, process, first, said) = found else {
             say("none within 20 s")
             return finish("seekbar.txt")
         }
         say("\(Apps.name(of: keys.id) ?? keys.id): \(written(said))")
+        var bar = first
         for forward in [true, false] {
             // As a slide does it: no step to a Mac that is locked by now, to an app that is not in front any more, or to
             // a bar whose page is not.
@@ -214,9 +215,15 @@ enum PlayerProbe {
                 say("no step \(forward ? "forward" : "back"), and none after it: \(why)")
                 break
             }
-            guard bar.isInFront() else {
-                say("no step \(forward ? "forward" : "back"), and none after it: the page of the seek bar is not the one in front any more")
-                break
+            if !bar.isInFront() {
+                // As a slide does it: the page in front is looked through again. A bar there may be the same one, on a
+                // page that the app calls something else by now, and whether an app does that is worth knowing.
+                guard case let .bar(again, stands) = PageBar.find(in: process) else {
+                    say("no step \(forward ? "forward" : "back"), and none after it: the page of the seek bar is not the one in front any more")
+                    break
+                }
+                say("the app does not call the page in front what it called it when the bar was found. Found there: \(written(stands))")
+                bar = again
             }
             let before = place(bar.said())
             let asked = now(), taken = bar.step(forward)
