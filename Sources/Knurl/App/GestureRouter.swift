@@ -26,6 +26,8 @@ final class GestureRouter {
         let stirred = DispatchSemaphore(value: 0)
         /// Whether the overlay has shown this one.
         var isShown = false
+        /// The player it moves, once one has answered. The meter shows that one's mark.
+        var player: Player?
 
         init(edge: PadEdge, slide: ScrubSlide, jog: JogSlide) {
             self.edge = edge
@@ -270,9 +272,9 @@ final class GestureRouter {
         let step = scrub.slide.step(at: time)
         if case .send = step, !scrub.isShown, self.scrub == nil, active == nil, settings.showHUD, let playhead = scrub.slide.playhead {
             scrub.isShown = true
-            let edge = scrub.edge
+            let edge = scrub.edge, player = scrub.player?.id
             DispatchQueue.main.async {
-                HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead)
+                HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead, mark: player.flatMap(Apps.mark(of:)))
                 HUD.shared.endMeter()
             }
         }
@@ -283,6 +285,7 @@ final class GestureRouter {
     /// that stands: its last lines go into reports that people post.
     private func found(_ player: Player, _ reading: PlayerReading, asOf time: Double, for scrub: Scrub) {
         scrub.slide.answered(reading, by: player, at: time)
+        scrub.player = player
         Log.add(.action, "\(scrub.edge.title) slide → playback position" + (scrub.slide.playhead == nil ? ": the player answered too late" : ""))
         guard self.scrub === scrub else { return }
         scrub.isShown = true
@@ -359,10 +362,12 @@ final class GestureRouter {
 
     private func show(_ scrub: Scrub, beginning: Bool = false) {
         guard self.scrub === scrub, let playhead = scrub.slide.playhead else { return }
-        let edge = scrub.edge, overshoot = scrub.slide.overshoot, showHUD = settings.showHUD
+        let edge = scrub.edge, overshoot = scrub.slide.overshoot, showHUD = settings.showHUD, player = scrub.player?.id
         let now = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async {
-            if showHUD, beginning { HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead) }
+            if showHUD, beginning {
+                HUD.shared.beginMeter(target: .playback, edge: edge, playhead: playhead, mark: player.flatMap(Apps.mark(of:)))
+            }
             if showHUD { HUD.shared.updateMeter(playhead: playhead, overshoot: overshoot) }
             TouchFeed.shared.slide = .init(edge: edge, target: .playback, level: playhead.share(at: now), seconds: playhead.place(at: now))
         }

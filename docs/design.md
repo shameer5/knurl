@@ -39,7 +39,11 @@ While a slide runs, a meter appears at the screen edge that matches the trackpad
 
 At the lock screen both are drawn the same way. What belongs at the middle of the bottom edge sits higher there, to clear the account's picture and the password field.
 
-On an edge set to the playback position the fill is the place in the track, and two times stand where the number was: how far it has got, and smaller under it how long the track is. An upright meter is wider for a track of an hour or more, because its times are. When there is nothing to scrub, a label at that edge says why, in the form of a corner's. A video that is moved by its app's own keys has no place that Knurl could show, so there the label counts what was pressed, and stays for as long as the finger is down.
+On an edge set to the playback position the fill is the place in the track, and two times stand where the number was: how far it has got, and smaller under it how long the track is. An upright meter is wider for a track of an hour or more, because its times are.
+
+While a player is moved, its mark stands where the edge's symbol would, and says which player it is. The mark is round: where an app's icon is a round sign alone on a plain tile, as Spotify's is, the sign is shown by itself, and any other icon keeps its tile, cut round. It is twenty points wide and sits in the middle of the meter's round end, with the same room around it on three sides. Knurl carries no app's picture: the mark is cut from the icon of the app on that Mac, and an app whose icon is not found gets the edge's symbol. So does every player at the lock screen, where whoever stands at the Mac is not told which one it is.
+
+When there is nothing to scrub, a label at that edge says why, in the form of a corner's. A video that is moved by its app's own keys has no place that Knurl could show, so there the label counts what was pressed, and stays for as long as the finger is down.
 
 ## The icon
 

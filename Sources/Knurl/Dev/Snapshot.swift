@@ -25,6 +25,15 @@ enum Snapshot {
     /// True while rendering. Views can check it to skip entrance animations and show their settled state.
     private(set) static var isRendering = false
 
+    /// Does `draw` as a render does. A picture made off screen leaves glass out, and with it all that stands on it, so
+    /// the self-test draws what it measures on the stand-in for glass, like any render.
+    static func rendering<Drawn>(_ draw: () -> Drawn) -> Drawn {
+        let before = isRendering
+        isRendering = true
+        defer { isRendering = before }
+        return draw()
+    }
+
     static var all: [Spec] {
         HUD.snapshots + trackpad + SettingsRootView.snapshots + OnboardingRootView.snapshots
             + DebugConsoleView.snapshots + PadStyleSheet.snapshots + ReadmeShots.snapshots

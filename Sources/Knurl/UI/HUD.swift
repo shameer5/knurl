@@ -32,6 +32,8 @@ final class HUDModel: ObservableObject {
     @Published var available = true
     /// Where in which length a player is, in seconds, for a meter of the playback position.
     @Published var track: MeterView.Track?
+    /// The picture of the player that is moved, for the same meter. nil for a player whose app is not found.
+    @Published var mark: NSImage?
     /// Menu bar and Dock, so the HUD never sits under them.
     @Published var insets = EdgeInsets()
 }
@@ -94,6 +96,7 @@ final class HUD {
     func beginMeter(target: EdgeTarget, edge: PadEdge, level: Double?, muted: Bool) {
         place(.meter(target: target, edge: edge), mayShowAtLockScreen: true)
         model.track = nil
+        model.mark = nil
         model.level = level ?? 0
         model.overshoot = 0
         model.muted = muted
@@ -109,8 +112,10 @@ final class HUD {
         placeAgainAtLockScreen()
     }
 
-    func beginMeter(target: EdgeTarget, edge: PadEdge, playhead: Playhead) {
+    /// `mark` is the picture of the player that is moved. It stands where the edge's symbol would.
+    func beginMeter(target: EdgeTarget, edge: PadEdge, playhead: Playhead, mark: NSImage?) {
         beginMeter(target: target, edge: edge, level: 0, muted: false)
+        model.mark = mark
         updateMeter(playhead: playhead, overshoot: 0)
     }
 
@@ -374,8 +379,10 @@ struct HUDRootView: View {
                 Group {
                     switch content {
                     case let .meter(target, edge):
+                        // Whoever stands at a lock screen is not told which player it is: the edge's symbol stands there.
                         MeterView(target: target, vertical: edge.isVertical, level: model.level,
-                                  overshoot: model.overshoot, muted: model.muted, available: model.available, track: model.track)
+                                  overshoot: model.overshoot, muted: model.muted, available: model.available, track: model.track,
+                                  mark: isAtLockScreen ? nil : model.mark)
                     case let .toast(_, symbol, label), let .note(_, symbol, label):
                         ToastView(symbol: symbol, label: label)
                     }
@@ -442,6 +449,8 @@ struct MeterView: View {
     var muted = false
     var available = true
     var track: Track?
+    /// Drawn in place of the symbol.
+    var mark: NSImage?
 
     struct Track: Equatable {
         /// In seconds.
@@ -450,6 +459,8 @@ struct MeterView: View {
 
     static let long: CGFloat = 188
     static let short: CGFloat = 44
+    /// How wide a player's mark is drawn. A symbol of the meter is about as high.
+    static let markSize: CGFloat = 20
 
     var body: some View {
         let shape = Capsule(style: .continuous)
@@ -464,7 +475,7 @@ struct MeterView: View {
                     .mask { filled(.black) }
             }
         }
-        .frame(width: vertical ? (hasHours ? 56 : Self.short) : Self.long, height: vertical ? Self.long : Self.short)
+        .frame(width: vertical ? breadth : Self.long, height: vertical ? Self.long : Self.short)
         .clipShape(shape)
         .hudSurface(in: shape)
         .scaleEffect(x: vertical ? 1 : stretch, y: vertical ? stretch : 1, anchor: stretchAnchor)
@@ -508,27 +519,42 @@ struct MeterView: View {
 
     @ViewBuilder private var labels: some View {
         let number = figures.monospacedDigit()
-        let glyph = Image(systemName: symbol, variableValue: level)
-            .font(.title3.weight(.semibold))
         if vertical {
             VStack(spacing: 0) {
                 number
                 Spacer(minLength: 0)
                 glyph
             }
-            .padding(.vertical, 16)
+            .padding(.top, 16)
+            .padding(.bottom, glyphInset)
         } else {
             HStack(spacing: 0) {
                 glyph
                 Spacer(minLength: 0)
                 number
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, glyphInset)
+            .padding(.trailing, 16)
         }
     }
 
+    @ViewBuilder private var glyph: some View {
+        if let mark {
+            Image(nsImage: mark).resizable().interpolation(.high).frame(width: Self.markSize, height: Self.markSize)
+        } else {
+            Image(systemName: symbol, variableValue: level).font(.title3.weight(.semibold))
+        }
+    }
+
+    /// A symbol stands as far in as the figures do. A mark is round like the meter's end and stands in the middle of
+    /// that, with the same room around it on three sides.
+    private var glyphInset: CGFloat { mark == nil ? 16 : (breadth - Self.markSize) / 2 }
+
     /// A time with hours in it does not fit across an upright meter, so that one is drawn wider and its figures smaller.
     private var hasHours: Bool { track.map { $0.length >= 3600 } ?? false }
+
+    /// How far it is across the meter.
+    private var breadth: CGFloat { vertical && hasHours ? 56 : Self.short }
 
     /// The level, or the time gone with the whole time under it.
     @ViewBuilder private var figures: some View {
@@ -565,7 +591,8 @@ struct ToastView: View {
 #if DEBUG
 extension HUD {
     static var snapshots: [Snapshot.Spec] {
-        func scene(_ content: HUDModel.Content, level: Double = 0.64, muted: Bool = false, available: Bool = true, track: MeterView.Track? = nil) -> some View {
+        func scene(_ content: HUDModel.Content, level: Double = 0.64, muted: Bool = false, available: Bool = true, track: MeterView.Track? = nil,
+                   mark: NSImage? = nil) -> some View {
             let model = HUDModel()
             model.content = content
             model.visible = true
@@ -573,18 +600,31 @@ extension HUD {
             model.muted = muted
             model.available = available
             model.track = track
+            model.mark = mark
             return HUDRootView(model: model)
                 .background(LinearGradient(colors: [Color(red: 0.14, green: 0.2, blue: 0.33), Color(red: 0.6, green: 0.38, blue: 0.3)],
                                            startPoint: .topLeading, endPoint: .bottomTrailing))
         }
-        func scrub(_ edge: PadEdge, at place: Double, of length: Double) -> some View {
-            scene(.meter(target: .playback, edge: edge), level: place / length, track: .init(place: place, length: length))
+        func scrub(_ edge: PadEdge, at place: Double, of length: Double, mark: NSImage? = nil) -> some View {
+            scene(.meter(target: .playback, edge: edge), level: place / length, track: .init(place: place, length: length), mark: mark)
         }
         func note(_ edge: PadEdge, _ label: String) -> some View {
             scene(.note(edge: edge, symbol: EdgeTarget.playback.symbol, label: label))
         }
         let size = CGSize(width: 480, height: 300)
-        return [
+        // The mark of every player that is on this Mac: on the glass where a track begins, on what is filled further in,
+        // and upright. For a developer to look at. The marks are the apps' own, and none of these pictures is Knurl's to publish.
+        let marks = Player.all.flatMap { player -> [Snapshot.Spec] in
+            guard let mark = Apps.mark(of: player.id) else { return [] }
+            let name = "hud-mark-" + (Apps.name(of: player.id) ?? player.id).lowercased().replacingOccurrences(of: " ", with: "-")
+            return [
+                Snapshot.Spec(name + "-start", size: size) { scrub(.bottom, at: 4, of: 225, mark: mark) },
+                Snapshot.Spec(name, size: size) { scrub(.bottom, at: 83, of: 225, mark: mark) },
+                Snapshot.Spec(name + "-upright", size: size) { scrub(.right, at: 83, of: 225, mark: mark) },
+                Snapshot.Spec(name + "-upright-film", size: size) { scrub(.right, at: 5025, of: 7384, mark: mark) },
+            ]
+        }
+        return marks + [
             Snapshot.Spec("hud-scrub-song", size: size) { scrub(.bottom, at: 83, of: 225) },
             Snapshot.Spec("hud-scrub-song-start", size: size) { scrub(.bottom, at: 4, of: 225) },
             Snapshot.Spec("hud-scrub-film", size: size) { scrub(.bottom, at: 5025, of: 7384) },
