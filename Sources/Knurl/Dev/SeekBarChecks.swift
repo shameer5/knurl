@@ -220,6 +220,19 @@ extension SelfTest {
         settings.playbackPlayer = nil
         check("no step where it does not belong, and the overlay says why", wrongly.isEmpty, wrongly.joined(separator: "; "))
 
+        // Another app comes to the front as the first step is made, and as a page is asked for that its browser has not
+        // described yet. The browser is behind it then, and nothing more is asked of it: not where its bar stands, and
+        // not for its page again.
+        var leaving = page()
+        leaving.onStep = { _ in (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { ($0.isInFront, $0.reads) = (false, 0) } }
+        let left = slide(slow(28), over: leaving)
+        var undescribed = page()
+        (undescribed.unread, undescribed.leavesAtSearch) = (10, 1)
+        let behindBy = slide(slow(28), over: undescribed)
+        check("an app that is not in front any more is asked nothing more: not where its bar stands after a step, and not again for a page it has not described",
+              left.steps == [true] && left.state.reads == 0 && left.state.pressed.isEmpty && behindBy.state.searches == 1 && behindBy.steps.isEmpty && behindBy.state.pressed.isEmpty,
+              "after the step its bar was asked \(left.state.reads) times, \(told(left)); asked for its page \(behindBy.state.searches) times, \(told(behindBy))")
+
         // The fourth step of this slide is the first of a run of ten. As it is made, the switch goes off.
         var long = MadeUpKeyboard.Bar()
         long.length = 7200

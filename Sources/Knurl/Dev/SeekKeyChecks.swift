@@ -175,6 +175,8 @@ final class MadeUpKeyboard: SeekKeyboard {
         var bar: Bar?
         /// So often it says that its page is not described yet. And how often it was asked for the bar.
         var unread = 0, searches = 0
+        /// How often a bar was asked where it stands. And after so many searches for the bar the app goes behind another.
+        var reads = 0, leavesAtSearch = Int.max
         /// Whether the app still calls the page in front what it called it when the bar was found, and how often a bar
         /// was asked whether its page is the one in front.
         var pageIsInFront = true, pageChecks = 0
@@ -224,6 +226,7 @@ final class MadeUpKeyboard: SeekKeyboard {
         func now() -> Double { ProcessInfo.processInfo.systemUptime }
         return state.withLockUnchecked { state in
             state.searches += 1
+            if state.searches >= state.leavesAtSearch { state.isInFront = false }
             guard state.searches > state.unread else { return .unread }
             guard let said = state.bar?.said(at: now()) else { return .nothing }
             // A bar that is found is on the page in front, whatever the app called that page before.
@@ -250,7 +253,10 @@ final class MadeUpKeyboard: SeekKeyboard {
                     Thread.sleep(forTimeInterval: 0.27)
                     return nil
                 }
-                return mine { bar, _ in bar?.said(at: now()) }
+                return mine { bar, state in
+                    state.reads += 1
+                    return bar?.said(at: now())
+                }
             }, step: { forward in
                 let slow = isSlow(\.slowSteps)
                 let (took, made, told) = mine { bar, state in
