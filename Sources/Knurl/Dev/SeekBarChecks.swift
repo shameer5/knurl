@@ -367,6 +367,18 @@ extension SelfTest {
               onThePage != nil && withThePage.hasPrefix("a bar at 25.0") && unasked && byTheMiddle.hasPrefix("a bar at 25.0") && middle == "400.0, 300.0"
                   && withNothingThere == "unread", "\(withThePage), asked \(unasked ? "nowhere" : "somewhere"); \(byTheMiddle), asked at \(middle) of the window; \(withNothingThere)")
 
+        // Chromium describes no page until something that reads the screen has asked, and in some versions what does it
+        // is the app itself being asked what kind of thing it is. The look before a key asks that, and the page is looked
+        // for before it.
+        let ownClass: AnyClass = object_getClass(NSApp)!
+        CountingApplication.askedForItsKind = 0
+        object_setClass(NSApp, CountingApplication.self)
+        let withTheAppAsked = told(sight(watched))
+        object_setClass(NSApp, ownClass)
+        check("before its page is looked for, the app itself is asked what kind of thing it is, as it is before a key",
+              withTheAppAsked.hasPrefix("a bar at 25.0") && CountingApplication.askedForItsKind > 0,
+              "\(withTheAppAsked), the app asked \(CountingApplication.askedForItsKind) times")
+
         // Four sliders that take 0.24 s each to say where they stand.
         let slow = (1...4).map { _ in seek() }
         slow.forEach { $0.delay = 0.24 }
@@ -374,6 +386,16 @@ extension SelfTest {
         let said = told(sight(page(slow)))
         let took = ProcessInfo.processInfo.systemUptime - asking
         check("an app has half a second for all the questions about its page together", said == "unread" && took < 0.85, "\(said) after \(took) s")
+    }
+}
+
+/// The self-test's own app for as long as one check looks at it, to count how often it is asked what kind of thing it is.
+private final class CountingApplication: NSApplication {
+    static var askedForItsKind = 0
+
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        Self.askedForItsKind += 1
+        return super.accessibilityRole()
     }
 }
 #endif

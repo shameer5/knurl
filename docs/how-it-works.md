@@ -125,7 +125,7 @@ The seek bar was measured on YouTube's page and on the W3C's example of a seek s
 
 #### The seek bar of a page
 
-As the slide begins Knurl asks the app in front what has the keyboard and follows that out to its page. Where that leads to no page, because the address field has the keyboard or nothing says that it does, it asks what is in the middle of the window. The page is then asked for the controls that can be seen on it, which is what a screen reader asks for its list of controls, and each control for its kind. Each slider among them is asked where it stands, between what ends, how wide it is, and for its own words for where it stands.
+As the slide begins Knurl asks the app in front what kind of thing it is and what has the keyboard, and follows that out to its page. Where that leads to no page, because the address field has the keyboard or nothing says that it does, it asks what is in the middle of the window. The page is then asked for the controls that can be seen on it, which is what a screen reader asks for its list of controls, and each control for its kind. Each slider among them is asked where it stands, between what ends, how wide it is, and for its own words for where it stands.
 
 A slider is taken for a seek bar only if its words tell two times and nothing else that counts: the time gone and the whole, as "0 Minutes 25 Seconds of 10 Minutes 34 Seconds" does, or "0:45 of 6:00". Only the digits are read, so the language does not matter. The numbers have to tell the same. Either the slider counts in seconds and ends at the whole, or it stands at the same share as the two times. One that counts in seconds also says how its words are meant, so there a part of a time may be left out for being nought: the W3C's own example of a seek slider said "1 Minute 30 Seconds of 5 Minutes" at 90 of 300, and is read as that. Everywhere else the whole has to be written in minutes and seconds at least. A browser may give a page's sliders no numbers at all and nought for both ends, and then the words alone are gone by.
 
@@ -133,7 +133,7 @@ A slider is taken for a seek bar only if its words tell two times and nothing el
 - Of two sliders that pass, the wider one is taken. A page with two players has two, and the bigger one is the one somebody watches.
 - A player in a frame has a page of its own. The page around it is asked, which finds what is in the frame too.
 - The page is asked for 96 controls at most. YouTube's showed 28.
-- The app has half a second for all of this together. A browser that has not described its page yet is asked again every tenth of a second, for half a second. After that the keys do it.
+- The app has half a second for all of this together. A browser that has not described its page yet is asked again every tenth of a second, for half a second. After that the keys do it, where a video plays. Chromium describes no page until something that reads the screen has asked. By its source, being asked what kind of thing the app is starts that in some versions and a question to the page itself in others, which is why both are asked, and the description comes a moment later.
 
 #### How a slide steps
 

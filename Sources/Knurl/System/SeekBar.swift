@@ -36,11 +36,12 @@ extension PageBar {
 
     /// Asks an app through Accessibility for the seek bar of the page in front.
     ///
-    /// The questions are what kind of thing has the keyboard and what kinds are around it, out to its page. Where that
-    /// leads to no page, the same of what is in the middle of the window. Then the page is asked for the controls that
-    /// can be seen on it, each of them for its kind, and each slider among them for where it stands, between what
-    /// ends, how wide it is, and its own words for where it stands. Of those words only the digits are read. No name,
-    /// no title, no address and nothing that is written on the page is asked for, and nothing is kept.
+    /// The questions are what kind of thing the app is, what kind has the keyboard in it and what kinds are around
+    /// that, out to its page. Where that leads to no page, the same of what is in the middle of the window. Then the
+    /// page is asked for the controls that can be seen on it, each of them for its kind, and each slider among them
+    /// for where it stands, between what ends, how wide it is, and its own words for where it stands. Of those words
+    /// only the digits are read. No name, no title, no address and nothing that is written on the page is asked for,
+    /// and nothing is kept.
     static func find(in process: pid_t) -> Sight {
         let questions = Questions(within: toAnswer)
         return page(in: process, asking: questions).map { bar(on: $0, asking: questions) } ?? .unread
@@ -64,7 +65,10 @@ extension PageBar {
     /// The page in front in an app, if it says which that is.
     private static func page(in process: pid_t, asking questions: Questions) -> AXUIElement? {
         let app = AXUIElementCreateApplication(process)
-        guard let first = questions.ask(app, [kAXFocusedUIElementAttribute, kAXFocusedWindowAttribute]) else { return nil }
+        // Chromium describes no page until something that reads the screen has asked. In some versions what does it is
+        // the app being asked what kind of thing it is, which the look before a key asks first. The page is looked for
+        // before that look, and a paused video gets no key at all, so the app is asked here too.
+        guard let first = questions.ask(app, [kAXRoleAttribute, kAXFocusedUIElementAttribute, kAXFocusedWindowAttribute]) else { return nil }
         /// The outermost page that a thing is in or is. A player in a frame has a page of its own, and a search of the
         /// page around it finds what is in the frame too.
         func page(around thing: AXUIElement) -> AXUIElement? {
@@ -77,10 +81,10 @@ extension PageBar {
             }
             return page
         }
-        if let page = Questions.element(first[0]).flatMap(page(around:)) { return page }
+        if let page = Questions.element(first[1]).flatMap(page(around:)) { return page }
         // The address field may have the keyboard, or nothing may say that it does. What is in the middle of the window
         // leads to its page then. And a browser that describes no page until it is asked has been asked by this.
-        guard let window = Questions.element(first[1]), let place = questions.ask(window, [kAXPositionAttribute, kAXSizeAttribute]),
+        guard let window = Questions.element(first[2]), let place = questions.ask(window, [kAXPositionAttribute, kAXSizeAttribute]),
               let corner = Questions.point(place[0]), let size = Questions.size(place[1]), questions.isTime(for: app) else { return nil }
         return thingAt(app, Float(corner.x + size.width / 2), Float(corner.y + size.height / 2)).flatMap(page(around:))
     }
