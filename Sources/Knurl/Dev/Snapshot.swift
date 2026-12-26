@@ -66,6 +66,8 @@ enum Snapshot {
     }
 
     static func run(_ arguments: [String]) -> Int32 {
+        // Before the list of pictures is made: some of the views in it build a menu, and a menu needs the app.
+        _ = NSApplication.shared
         let flags = arguments.filter { $0.hasPrefix("--") }
         let plain = arguments.filter { !$0.hasPrefix("--") }
         guard let directory = plain.first else {
@@ -81,7 +83,6 @@ enum Snapshot {
         isRendering = true
         // A view may tick when it sees a gesture; nothing here was made by a finger.
         Haptics.enabled = false
-        _ = NSApplication.shared
         var written = 0
         for spec in all where prefixes.isEmpty || prefixes.contains(where: { spec.name.hasPrefix($0) }) {
             for dark in appearances {
