@@ -27,6 +27,8 @@ enum Apps {
     static func mark(of id: String) -> NSImage? {
         if let known = marks[id] { return known }
         let mark = icon(of: id).map(roundMark)
+        // VoiceOver cannot see the mark, so the mark says whose it is.
+        mark?.accessibilityDescription = name(of: id)
         marks[id] = mark
         return mark
     }

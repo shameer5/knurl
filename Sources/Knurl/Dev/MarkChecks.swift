@@ -90,6 +90,21 @@ extension SelfTest {
                   && music === Apps.mark(of: "com.apple.Music") && Apps.mark(of: "com.shameer.knurl.no-such-app") == nil,
               music == nil ? "no mark for Music" : "")
 
+        check("the mark of an app carries the app's name, for VoiceOver", music != nil && music?.accessibilityDescription == Apps.name(of: "com.apple.Music"),
+              "it says \(music?.accessibilityDescription ?? "nothing")")
+
+        // VoiceOver cannot see a mark. The meter says the name that the mark carries, and none where it shows no mark.
+        let named = NSImage(size: NSSize(width: 40, height: 40))
+        named.accessibilityDescription = "Made-up Player"
+        func said(mark: NSImage?) -> String {
+            MeterView(target: .playback, vertical: false, level: 0.2, track: .init(place: 45, length: 225), mark: mark).spokenLabel
+        }
+        let title = EdgeTarget.playback.title, plain = said(mark: nil), withName = said(mark: named)
+        check("the meter tells VoiceOver which player its mark is of, and names none where it shows no mark",
+              withName.hasPrefix("\(title) in Made-up Player, ") && plain.hasPrefix("\(title) ") && !plain.contains("Made-up Player")
+                  && withName.hasSuffix(String(plain.dropFirst(title.count + 1))),
+              "with a mark: \(withName) | with none: \(plain)")
+
         // On the meter, at the start of a track, where nothing of it is filled yet and nothing else is white but the symbol.
         // The mark is of a colour that nothing else there has. A picture keeps colours its own way, so the count is of
         // whatever is far more red and blue than green.

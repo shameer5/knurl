@@ -480,7 +480,14 @@ struct MeterView: View {
         .hudSurface(in: shape)
         .scaleEffect(x: vertical ? 1 : stretch, y: vertical ? stretch : 1, anchor: stretchAnchor)
         .accessibilityElement()
-        .accessibilityLabel("\(target.title) " + (!available ? "unavailable" : track.map(spoken) ?? "\(Int((level * 100).rounded())) percent"))
+        .accessibilityLabel(spokenLabel)
+    }
+
+    /// What VoiceOver is told. Where a player's mark shows, the name that the mark carries comes with it.
+    var spokenLabel: String {
+        let state = !available ? "unavailable" : track.map(spoken) ?? "\(Int((level * 100).rounded())) percent"
+        guard let player = mark?.accessibilityDescription, !player.isEmpty else { return "\(target.title) \(state)" }
+        return "\(target.title) in \(player), \(state)"
     }
 
     private func spoken(_ track: Track) -> String {
