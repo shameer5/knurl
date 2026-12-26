@@ -100,7 +100,7 @@ These numbers are a choice of feel. The speeds were set against 31 recorded stro
 ### What the player is asked and told
 
 - As the slide begins: how long the track is, where the playhead is, and whether it plays. Where the playhead is after that Knurl works out from the finger and the clock, so what the overlay shows is where the player was sent.
-- The player's mark in the overlay is not asked of the player. It is cut from the icon that macOS has for the app, the first time that player is moved, and kept until Knurl quits. No track's picture is read.
+- The player's mark in the overlay is not asked of the player. It is cut from the icon that macOS has for the app, the first time the overlay shows that player, and kept until Knurl quits. No track's picture is read.
 - During the slide, two of the three again: whether it plays, and then how long the track is. Knurl asks before each order, and about four times a second while the finger rests, trembling or not. A track that somebody has paused stands still in the overlay from then on, and a finger that moves on takes it from there.
 - An order leaves only when the player has just said that its track is as long as it was, to the second. Another length means that another track has come on, because somebody asked for the next one or the player faded into it early. No length means that what plays now has none, such as a radio station. The slide ends there. Between the answer and the order lies a short moment, and a track that comes on in it is moved.
 - A player that does not say is asked again a tenth of a second later and gets no order meanwhile, because it would carry that out on whatever it plays once it wakes. After a second without an answer the slide ends.
