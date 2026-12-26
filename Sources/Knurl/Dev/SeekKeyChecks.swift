@@ -133,6 +133,10 @@ final class MadeUpKeyboard: SeekKeyboard {
         var answers = Int.max
         /// So many of the next questions to it take longer than a bar gets, and so many of its next steps.
         var slowReads = 0, slowSteps = 0
+        /// After each of so many of its next steps the page is busy for a moment: the first question that comes 50 ms
+        /// after the step or later takes longer than a bar gets, and comes back empty.
+        var busyAfter = 0
+        fileprivate var busyFrom: Double?
         /// The steps it was asked to make, and when.
         var steps: [(forward: Bool, time: Double)] = []
         fileprivate var fresh: (at: Double, says: Double)?
@@ -153,8 +157,16 @@ final class MadeUpKeyboard: SeekKeyboard {
             let byItself = now - (steps.last?.time ?? -.infinity) >= 0.09
             steps.append((forward, now))
             guard takesSteps else { return false }
+            if busyAfter > 0 { (busyAfter, busyFrom) = (busyAfter - 1, now + 0.05) }
             (video, asOf) = (min(length, max(0, place(at: now, plays: plays) + (forward ? stride : -stride))), now)
             if byItself, let lag, steps.count <= answers { fresh = (now + lag, video.rounded(.down)) }
+            return true
+        }
+
+        /// Whether the page is busy as this question comes, which it is once after such a step.
+        fileprivate mutating func isBusy(at now: Double) -> Bool {
+            guard let busyFrom, now >= busyFrom else { return false }
+            self.busyFrom = nil
             return true
         }
     }
@@ -180,9 +192,33 @@ final class MadeUpKeyboard: SeekKeyboard {
         /// Whether the app still calls the page in front what it called it when the bar was found, and how often a bar
         /// was asked whether its page is the one in front.
         var pageIsInFront = true, pageChecks = 0
+        /// As a bar is asked that for this time, the app goes behind another.
+        var leavesAtPageCheck = Int.max
         /// Which page is in front, counted from the first, and the bars of the pages that were in front before it: they
         /// are still there to be stepped.
         var page = 0, behind: [Int: Bar] = [:]
+        /// Whether the bar of a page that is behind another is gone for as long as it is: it says nothing and takes no step.
+        var behindAreGone = false
+        /// The app calls a page something else every time it is asked which one is in front, so no bar's page ever
+        /// seems to be that one.
+        var neverCallsAPageTheSame = false
+        /// By so many seconds the bar stands further on at every search after the first, as if every look at the page
+        /// in front found the bar of yet another video as long.
+        var standsFurtherAtSearch = 0.0
+        /// How often the page has made its bar anew, as one does that draws its controls again. What stood for the bar
+        /// until then says nothing from there on and takes no step, and the page is the same page.
+        var barsMade = 0
+        /// How long the app takes to say whether a bar's page is the one in front, and a bar to say where it stands,
+        /// in seconds. Neither is too long for it.
+        var pageCheckTakes = 0.0, readTakes = 0.0
+        /// Told how often a bar has been asked whether its page is the one in front, as it is asked that. And how
+        /// often one has been asked where it stands, as it is asked.
+        var onPageCheck: ((Int) -> Void)?, onRead: ((Int) -> Void)?
+        /// At so many of the next looks at which page is in front the app is too busy to say so in time, and a
+        /// search for the bar right after that finds nothing either.
+        var busyAtPageChecks = 0
+        /// Whether the next search finds nothing for that, and how often a bar began to be asked where it stands.
+        var isBlind = false, asked = 0
         /// Another page comes to the front, which shows this bar or none.
         mutating func turn(to bar: Bar?) {
             behind[page] = self.bar
@@ -227,11 +263,16 @@ final class MadeUpKeyboard: SeekKeyboard {
         return state.withLockUnchecked { state in
             state.searches += 1
             if state.searches >= state.leavesAtSearch { state.isInFront = false }
+            if state.isBlind {
+                state.isBlind = false
+                return .nothing
+            }
             guard state.searches > state.unread else { return .unread }
+            if state.searches > 1 { state.bar?.says += state.standsFurtherAtSearch }
             guard let said = state.bar?.said(at: now()) else { return .nothing }
             // A bar that is found is on the page in front, whatever the app called that page before.
             state.pageIsInFront = true
-            let page = state.page
+            let page = state.page, made = state.barsMade
             /// The bar of the page that this one was found on, which may be behind another by now.
             func mine<T>(_ body: (inout Bar?, inout State) -> T) -> T {
                 self.state.withLockUnchecked { state in
@@ -249,27 +290,47 @@ final class MadeUpKeyboard: SeekKeyboard {
                 }
             }
             return .bar(PageBar(said: {
-                if isSlow(\.slowReads) {
+                let (told, count, takes) = self.state.withLockUnchecked { state -> (((Int) -> Void)?, Int, Double) in
+                    state.asked += 1
+                    return (state.onRead, state.asked, state.readTakes)
+                }
+                told?(count)
+                if takes > 0 { Thread.sleep(forTimeInterval: takes) }
+                if isSlow(\.slowReads) || mine({ bar, _ in bar?.isBusy(at: now()) ?? false }) {
                     Thread.sleep(forTimeInterval: 0.27)
                     return nil
                 }
                 return mine { bar, state in
                     state.reads += 1
-                    return bar?.said(at: now())
+                    return page != state.page && state.behindAreGone || made != state.barsMade ? nil : bar?.said(at: now())
                 }
             }, step: { forward in
                 let slow = isSlow(\.slowSteps)
                 let (took, made, told) = mine { bar, state in
-                    (bar?.step(forward, at: now(), plays: state.showsVideo) ?? false, bar?.steps.count ?? 0, state.onStep)
+                    (page != state.page && state.behindAreGone || made != state.barsMade ? false : bar?.step(forward, at: now(), plays: state.showsVideo) ?? false,
+                     bar?.steps.count ?? 0, state.onStep)
                 }
                 told?(made)
                 // A step that the page was slow to take may have arrived all the same.
                 if slow { Thread.sleep(forTimeInterval: 0.27) }
                 return took && !slow
             }, isInFront: {
-                self.state.withLockUnchecked {
-                    $0.pageChecks += 1
-                    return $0.pageIsInFront && $0.page == page
+                let (told, count, takes, isBusy) = self.state.withLockUnchecked { state -> (((Int) -> Void)?, Int, Double, Bool) in
+                    state.pageChecks += 1
+                    let isBusy = state.busyAtPageChecks > 0
+                    if isBusy { (state.busyAtPageChecks, state.isBlind) = (state.busyAtPageChecks - 1, true) }
+                    return (state.onPageCheck, state.pageChecks, state.pageCheckTakes, isBusy)
+                }
+                told?(count)
+                // An app that does not say in time is taken to have said no.
+                if isBusy {
+                    Thread.sleep(forTimeInterval: 0.27)
+                    return false
+                }
+                if takes > 0 { Thread.sleep(forTimeInterval: takes) }
+                return self.state.withLockUnchecked {
+                    if $0.pageChecks >= $0.leavesAtPageCheck { $0.isInFront = false }
+                    return $0.pageIsInFront && $0.page == page && !$0.neverCallsAPageTheSame
                 }
             }), said)
         }

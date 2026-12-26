@@ -125,6 +125,14 @@ final class HUD {
         updateMeter(level: playhead.share(at: now), overshoot: overshoot, muted: false)
     }
 
+    /// The finger has gone and the video is still on its way. Its meter stays up and says where to, for as long as it
+    /// is the one that is up: what has gone, or has made room for something else, is not brought back.
+    func keepMeter(playhead: Playhead) {
+        guard model.visible, case .meter(target: .playback, _) = model.content else { return }
+        updateMeter(playhead: playhead, overshoot: 0)
+        hide(after: 0.9)
+    }
+
     /// Why a slide moves nothing, where its meter would have been.
     func note(_ label: String, symbol: String, edge: PadEdge, atLockScreen: Bool = false) {
         place(.note(edge: edge, symbol: symbol, label: label), mayShowAtLockScreen: atLockScreen)

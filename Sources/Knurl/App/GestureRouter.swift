@@ -30,8 +30,11 @@ final class GestureRouter {
         var isShown = false
         /// The player it moves, once one has answered, or the browser whose page is stepped. The meter shows that one's mark.
         var app: String?
+        /// Which slide it is, of all that have begun.
+        let number: Int
 
-        init(edge: PadEdge, slide: ScrubSlide, jog: JogSlide, stepped: SteppedSlide) {
+        init(number: Int, edge: PadEdge, slide: ScrubSlide, jog: JogSlide, stepped: SteppedSlide) {
+            self.number = number
             self.edge = edge
             self.slide = slide
             self.jog = jog
@@ -50,6 +53,9 @@ final class GestureRouter {
     // Only touched on `queue`.
     private var settings = KnurlSettings()
     private var active: ActiveSlide?
+    /// How many slides have begun, whatever they move. One that is still stepping a page long after its finger has
+    /// gone can tell by this that another has begun since, even one that is over again already.
+    private var slides = 0
     /// The one under the finger. Whatever takes its place or clears it has lifted that finger: the players' queue
     /// waits for each slide to be over, and one that never was would keep every later one from starting.
     private var scrub: Scrub? {
@@ -101,6 +107,10 @@ final class GestureRouter {
     }
 
     #if DEBUG
+    /// Told the place that the overlay is given once the finger has lifted, whether or not the overlay is switched on.
+    /// For self-tests, which show no overlay.
+    var shownAfterLift: ((Double) -> Void)?
+
     /// Keeps the router busy for so long and then runs `then`, as a monitor does that is slow to say how bright it is.
     /// For self-tests.
     func hold(for seconds: Double, then: @escaping () -> Void) {
@@ -135,6 +145,7 @@ final class GestureRouter {
             MultitouchBridge.shared.refusePointerHold()
             return
         }
+        slides += 1
         if target == .playback { return beginScrub(on: edge, at: time) }
         let level = SystemLevels.get(target)
         let muted = target == .volume && Audio.isMuted == true
@@ -216,7 +227,7 @@ final class GestureRouter {
     private func beginScrub(on edge: PadEdge, at time: Double) {
         let pad = MultitouchBridge.shared.slideGeometry
         let usable = (edge.isVertical ? pad.heightMM : pad.widthMM) * EngineConfig().usableSpan
-        let scrub = Scrub(edge: edge, slide: ScrubSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time),
+        let scrub = Scrub(number: slides, edge: edge, slide: ScrubSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time),
                           jog: JogSlide(edgeMM: usable, sensitivity: settings.sensitivity),
                           stepped: SteppedSlide(edgeMM: usable, mode: settings.slideMode, sensitivity: settings.sensitivity, at: time))
         active = nil
@@ -402,19 +413,94 @@ final class GestureRouter {
     ///
     /// Before every single step, and every time the bar is asked where it stands, the Mac, the app in front and
     /// Settings are looked at, which `barred` does: neither is to go out on what was true before the router was kept
-    /// busy, or before a run began. Before every step that goes by itself and before every run, the app is asked
-    /// whether the page of the bar is still the one in front. Runs on the players' queue.
+    /// busy, or before a run began. Before every step that goes by itself and before every run, and when the bar says
+    /// nothing, the app is asked whether the page of the bar is still the one in front. And before every single step,
+    /// after the app has said that, and before a bar that says nothing is looked for, the router is asked whether
+    /// another slide has begun. Runs on the players' queue.
     private func step(_ found: PageBar, from reading: PlayerReading, along scrub: Scrub, in process: pid_t, with keys: SeekKeys,
                       unless barred: () -> KeyScene.Refusal?) -> Stepped {
         func now() -> Double { ProcessInfo.processInfo.systemUptime }
         var bar = found
+        var hasAnswered = false, hasStepped = false, wasLate = false
         /// The bar is no use for this video. It is not asked again while its page shows the same one.
         func giveUp(neverAnswered: Bool) { Players.bars.gaveUp(on: reading.length, in: process, neverAnsweredAt: neverAnswered ? now() : nil) }
-        /// The slide ends here. Nothing is remembered of its bar: the next slide asks its page again.
-        func end(because why: String) -> Stepped {
+        /// The slide is over before its steps are all made. So many of a run did go out, back if below nought, and
+        /// are counted. What is still owed is let go, and the meter is left where the steps got to.
+        func settle(after made: Int = 0) {
+            queue.sync {
+                if made != 0 { scrub.stepped.stepped(made, at: now()) }
+                scrub.stepped.letGo()
+                self.showStepped(scrub)
+            }
+        }
+        /// The slide ends here, and the next one asks its page again. Of its bar only this is remembered: that its
+        /// page was too slow, where that is why.
+        func end(because why: String, tooSlow: Bool = false, after made: Int = 0) -> Stepped {
+            if tooSlow { Players.bars.wasSlow(on: reading.length, in: process) }
+            settle(after: made)
             queue.async { self.lost(scrub, because: why) }
             return .done
         }
+        /// Something speaks against a step, and the slide ends for it.
+        func refused(_ why: KeyScene.Refusal, after made: Int = 0) -> Stepped {
+            settle(after: made)
+            return .refused(why)
+        }
+        /// Another slide has begun since this one. It is not kept waiting, and what this one still owed is let go.
+        /// A bar that had answered kept up with this slide for as long as it lasted.
+        func nextHasBegun() -> Bool {
+            let hasBegun = queue.sync {
+                guard self.slides != scrub.number else { return false }
+                Log.add(.action, "\(scrub.edge.title) slide → the next slide has begun, so the steps still owed are let go")
+                return true
+            }
+            if hasBegun, hasAnswered { Players.bars.keptUp(on: reading.length, in: process) }
+            return hasBegun
+        }
+        /// Whether the page of the bar is still the one in front, and what was done about it if not: the bar was
+        /// found again on the page in front where it stood, or another bar was taken up there. `late` is whether
+        /// the app did not say in time which page is in front, where no bar of this video was found there.
+        enum Page { case same, again, taken, elsewhere(late: Bool), barred(KeyScene.Refusal) }
+        /// The bar that was found is still there to be stepped when its page is in a tab that nobody looks at, or it
+        /// says nothing there. Then what the page in front shows is asked. A bar there of a video as long is this
+        /// video's, by all that anyone here can tell: the app may only call the same page something else by now.
+        /// That bar is the one from here on, and where it stands is told to the slide.
+        ///
+        /// An app may call the same page something else each time it is asked, and a page may make its bar anew. Then
+        /// the bar is found again: the same bar, which the slide knows by where it stands, and it is stepped and
+        /// asked there. A bar that says nothing, which `saysNothing` tells, is looked for on the page in front
+        /// whatever that page is called, since its own page may be the one that made it anew.
+        ///
+        /// `looks` is how often the page in front was looked through and showed such a bar since the last step.
+        /// Twice is as often as that leads to no step: a bar that is yet another at the second look, or says nothing
+        /// there either, ends the slide.
+        /// ponytail: two is a choice. It is one look for a tab that was turned and one for an app that calls the
+        /// page something else after that.
+        var looks = 0
+        func page(saysNothing: Bool = false) -> Page {
+            // An app that may not be stepped is not asked for its page either.
+            if let why = barred() { return .barred(why) }
+            var asked = now()
+            if !saysNothing {
+                if bar.isInFront() { return .same }
+                if let why = barred() { return .barred(why) }
+            }
+            // An app that does not say in time is taken to have said no. It is busy, and what it shows then is not
+            // found either: that is a page that is too slow, and no other page.
+            let late = !saysNothing && PageBar.isLate(since: asked)
+            guard case let .bar(shown, said) = SeekKeys.keyboard.bar(in: process), let stands = SeekBar.reading(of: said, isPlaying: reading.isPlaying),
+                  abs(stands.length - reading.length) <= 1.5 else {
+                // No bar of this video is on the page in front. On its own page a bar that says nothing is gone.
+                guard saysNothing else { return .elsewhere(late: late) }
+                if let why = barred() { return .barred(why) }
+                asked = now()
+                return bar.isInFront() ? .same : .elsewhere(late: PageBar.isLate(since: asked))
+            }
+            (bar, looks) = (shown, looks + 1)
+            return queue.sync { scrub.stepped.turned(to: stands, at: now()) } ? .taken : .again
+        }
+        let elsewhere = "the page of the seek bar is not the one in front any more"
+        let unsaid = "the app did not say in time which page is in front"
         queue.sync {
             scrub.stepped.found(reading, at: now())
             scrub.app = keys.id
@@ -422,18 +508,14 @@ final class GestureRouter {
             Log.add(.action, "\(scrub.edge.title) slide → playback position, by the seek bar of the page in front")
             if self.scrub === scrub { Haptics.tick(.begin) }
         }
-        var hasAnswered = false, hasStepped = false, wasLate = false
         while true {
-            let (step, isNext) = queue.sync { (scrub.stepped.step(at: now()), self.scrub !== scrub && (self.scrub != nil || self.active != nil)) }
-            // Another slide is under a finger by now. It is not kept waiting, and what this one still owed is let go.
-            if isNext {
-                queue.sync { Log.add(.action, "\(scrub.edge.title) slide → the next slide has begun, so the steps still owed are let go") }
-                return .done
-            }
-            switch step {
+            if nextHasBegun() { return .done }
+            switch queue.sync(execute: { scrub.stepped.step(at: now()) }) {
             case .over:
                 let (isDeaf, atItsStart, isWild, isLost) = queue.sync {
-                    (scrub.stepped.isDeaf, scrub.stepped.mayStandAtItsStart, scrub.stepped.isWild, scrub.stepped.isLost)
+                    // The last thing shown is where the steps got to. What was let go is not ahead of the video any more.
+                    self.showStepped(scrub)
+                    return (scrub.stepped.isDeaf, scrub.stepped.mayStandAtItsStart, scrub.stepped.isWild, scrub.stepped.isLost)
                 }
                 if isDeaf {
                     // A video that is paused at its start has nowhere to go back to, and there is nothing to say about that.
@@ -441,34 +523,58 @@ final class GestureRouter {
                     // Steps back from a bar that says the start say nothing about it. And one that had answered in this
                     // slide is worth another try at the next: its video may only have been loading.
                     if !atItsStart, !hasAnswered { giveUp(neverAnswered: true) }
-                    queue.sync { Log.add(.action, "\(scrub.edge.title) slide → the seek bar does not say where a step takes the video, so the keys do it") }
+                    queue.sync {
+                        // What a bar did that had answered is done, and the keys do not press it again. One that never
+                        // answered may have moved nothing: there the keys get the whole slide.
+                        if hasAnswered { scrub.jog.countFromHere() }
+                        Log.add(.action, "\(scrub.edge.title) slide → the seek bar does not say where a step takes the video, so the keys do it")
+                    }
                     return .noUse
                 }
-                // A bar that went before it had answered a single step would end every slide over its video after one step.
-                if isWild || isLost && !hasAnswered { giveUp(neverAnswered: false) }
+                // A bar that went after a step, before it had answered a single one, would end every slide over its
+                // video after one step. One that no step has gone to may only have been put away for a while.
+                if isWild || isLost && hasStepped && !hasAnswered { giveUp(neverAnswered: false) }
                 if isWild || isLost {
                     queue.async {
                         self.lost(scrub, because: isWild ? "the seek bar threw the video too far for a step, so the keys do it from here on"
                                                          : "the seek bar is gone, or it is the bar of another video")
                     }
+                } else if hasAnswered {
+                    // Its page was not too slow for this slide, whatever it was for the one before.
+                    Players.bars.keptUp(on: reading.length, in: process)
                 }
                 return .done
             case let .wait(seconds):
                 // A video that plays runs on under a finger that rests, and so does what is shown of it.
                 if scrub.stirred.wait(timeout: .now() + (seconds ?? 0.25)) == .timedOut, seconds == nil { queue.async { self.show(scrub) } }
             case .read:
-                if let why = barred() { return .refused(why) }
+                if let why = barred() { return refused(why) }
                 let asked = now()
                 let heard = bar.said()
                 if heard == nil, PageBar.isLate(since: asked) {
+                    // While its page said nothing at all, the bar could not say where a step took the video either.
+                    queue.sync { scrub.stepped.keptWaiting(for: now() - asked) }
                     // A browser that is busy for a moment is slow, and its bar is not gone for that. It is asked once more.
                     guard wasLate else {
                         wasLate = true
                         continue
                     }
-                    return end(because: "the page did not say in time where its video is")
+                    return end(because: "the page did not say in time where its video is", tooSlow: true)
                 }
                 wasLate = false
+                // A bar that says nothing may be gone, its page may be behind another by now, or its page may have
+                // made it anew. For a slide that nobody is waiting for any more it is not looked for.
+                if heard == nil {
+                    if nextHasBegun() { return .done }
+                    switch page(saysNothing: true) {
+                    // Its page is the one in front and shows no such bar any more: it is gone.
+                    case .same: break
+                    // It is on the page in front and is asked there. One that says nothing there either is gone.
+                    case .again, .taken: if looks < 2 { continue }
+                    case let .elsewhere(late): return end(because: late ? unsaid : elsewhere, tooSlow: late)
+                    case let .barred(why): return refused(why)
+                    }
+                }
                 let said = heard.flatMap { SeekBar.reading(of: $0, isPlaying: reading.isPlaying) }
                 let answers = queue.sync {
                     scrub.stepped.said(said, at: now())
@@ -480,34 +586,33 @@ final class GestureRouter {
                     Players.bars.answered(in: process)
                 }
             case let .step(count):
-                // An app that may not be stepped is not asked for its page either.
-                if let why = barred() { return .refused(why) }
-                // The bar that was found is still there to be stepped when its page is in a tab that nobody looks at.
-                // Then what the page in front shows is asked. A bar there of a video as long is this video's, by all
-                // that anyone here can tell: the app may only call the same page something else by now.
-                if !bar.isInFront() {
-                    if let why = barred() { return .refused(why) }
-                    guard case let .bar(shown, said) = SeekKeys.keyboard.bar(in: process), let length = SeekBar.reading(of: said)?.length,
-                          abs(length - reading.length) <= 1.5 else {
-                        return end(because: "the page of the seek bar is not the one in front any more")
-                    }
-                    bar = shown
+                switch page() {
+                case .same, .again: break
+                // The slide is asked again what to do, now that it knows where that bar stands.
+                case .taken:
+                    if looks < 2 { continue }
+                    return end(because: elsewhere)
+                case let .elsewhere(late): return end(because: late ? unsaid : elsewhere, tooSlow: late)
+                case let .barred(why): return refused(why)
                 }
-                for _ in 0..<abs(count) {
-                    if let why = barred() { return .refused(why) }
+                for made in 0..<abs(count) {
+                    // No step is made for a slide that nobody is waiting for any more: a run is not finished for it,
+                    // and a step that waited for the app to say which page is in front is not made.
+                    if nextHasBegun() { return .done }
+                    let done = count > 0 ? made : -made
+                    if let why = barred() { return refused(why, after: done) }
                     let asked = now()
                     guard bar.step(count > 0) else {
                         // A step that the page did not take in time may still arrive. No other is sent after it, and no key.
-                        if PageBar.isLate(since: asked) { return end(because: "the page did not take a step in time") }
+                        if PageBar.isLate(since: asked) { return end(because: "the page did not take a step in time", tooSlow: true, after: done) }
                         // A bar that takes no step at all is one for the keys. One that took some is gone.
                         guard hasStepped else {
                             giveUp(neverAnswered: true)
                             return .noUse
                         }
-                        queue.async { self.lost(scrub, because: "the seek bar is gone, or it is the bar of another video") }
-                        return .done
+                        return end(because: "the seek bar is gone, or it is the bar of another video", after: done)
                     }
-                    hasStepped = true
+                    (hasStepped, looks) = (true, 0)
                     Thread.sleep(forTimeInterval: SteppedSlide.gap)
                 }
                 // A video that is paused is not taken to be playing for having been moved.
@@ -522,10 +627,19 @@ final class GestureRouter {
         }
     }
 
-    /// What a stepped video shows: its meter, from the moment its page has said where it is.
+    /// What a stepped video shows: its meter, from the moment its page has said where it is. Once the finger has
+    /// gone the meter stays for as long as steps still go out, and ends where they got to, unless another slide has
+    /// begun since: then the overlay is that one's.
     private func showStepped(_ scrub: Scrub) {
         if self.scrub === scrub { return show(scrub) }
-        showInPassing(scrub, scrub.stepped.playhead(at: ProcessInfo.processInfo.systemUptime))
+        let now = ProcessInfo.processInfo.systemUptime, playhead = scrub.stepped.playhead(at: now)
+        guard scrub.isShown else { return showInPassing(scrub, playhead) }
+        guard slides == scrub.number, let playhead else { return }
+        #if DEBUG
+        shownAfterLift?(playhead.place(at: now))
+        #endif
+        guard settings.showHUD else { return }
+        DispatchQueue.main.async { HUD.shared.keepMeter(playhead: playhead) }
     }
 
     private func pressed(forward: Bool, by scrub: Scrub, in keys: SeekKeys) {

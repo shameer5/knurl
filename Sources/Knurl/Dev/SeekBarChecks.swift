@@ -184,9 +184,10 @@ extension SelfTest {
                   && (5...7).contains(never.state.searches), "\(told(described)), asked \(described.state.searches) times; \(told(never)), asked \(never.state.searches) times")
 
         var wrongly: [String] = []
-        func expect(_ what: String, _ steps: [Bool], _ note: String?, _ got: Outcome, searches: Int? = nil) {
-            if got.steps != steps || !got.state.pressed.isEmpty || got.note != note.map(said) || searches.map({ $0 != got.state.searches }) ?? false {
-                wrongly.append("\(what): \(told(got)), asked \(got.state.searches) times")
+        func expect(_ what: String, _ steps: [Bool], _ note: String?, _ got: Outcome, searches: Int? = nil, pages: Int? = nil) {
+            if got.steps != steps || !got.state.pressed.isEmpty || got.note != note.map(said) || searches.map({ $0 != got.state.searches }) ?? false
+                || pages.map({ $0 != got.state.pageChecks }) ?? false {
+                wrongly.append("\(what): \(told(got)), asked \(got.state.searches) times for its page and \(got.state.pageChecks) times which page is in front")
             }
         }
         var state = page()
@@ -195,9 +196,10 @@ extension SelfTest {
         state = page()
         state.isInFront = false
         expect("another app in front by the time it is asked", [], "Nothing to scrub", slide([32], rest: 0, over: state), searches: 0)
-        // The first step is made after 5 mm and the second after 15. Midway the finger has come 14.
-        expect("another app in front midway", [true], "the app is not in front any more", slide(slow(28), over: page()) { $0.state.withLock { $0.isInFront = false } })
-        expect("locked midway", [true], "Nothing to scrub", slide(slow(28), over: page()) { $0.state.withLock { $0.isLocked = true } })
+        // The first step is made after 5 mm and the second after 15. Midway the finger has come 14. Before the first
+        // step the bar was asked whether its page is the one in front. After what happens midway it is not asked again.
+        expect("another app in front midway", [true], "the app is not in front any more", slide(slow(28), over: page()) { $0.state.withLock { $0.isInFront = false } }, pages: 1)
+        expect("locked midway", [true], "Nothing to scrub", slide(slow(28), over: page()) { $0.state.withLock { $0.isLocked = true } }, pages: 1)
         for (what, change) in [("switched off midway", { $0.seekKeyApps = [] }), ("Knurl switched off midway", { $0.enabled = false }),
                                ("the edge given another job under the finger", { $0.bottomEdge = .volume }),
                                ("a player picked under the finger", { $0.playbackPlayer = Player.all[0].id })] as [(String, (inout KnurlSettings) -> Void)] {
@@ -205,7 +207,7 @@ extension SelfTest {
                 var other = settings
                 change(&other)
                 GestureRouter.shared.apply(other)
-            })
+            }, pages: 1)
         }
         // A video that is paused could be stepped by its bar, so there too the overlay says what is missing.
         state = page(plays: false)
@@ -220,18 +222,43 @@ extension SelfTest {
         settings.playbackPlayer = nil
         check("no step where it does not belong, and the overlay says why", wrongly.isEmpty, wrongly.joined(separator: "; "))
 
-        // Another app comes to the front as the first step is made, and as a page is asked for that its browser has not
-        // described yet. The browser is behind it then, and nothing more is asked of it: not where its bar stands, and
-        // not for its page again.
+        // Another app comes to the front as the first step is made, as a page is asked for that its browser has not
+        // described yet, and as a bar says that its page is not the one in front. The browser is behind it then, and
+        // nothing more is asked of it: not where its bar stands, not for its page again, and not what the page in front
+        // shows.
         var leaving = page()
         leaving.onStep = { _ in (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { ($0.isInFront, $0.reads) = (false, 0) } }
         let left = slide(slow(28), over: leaving)
         var undescribed = page()
         (undescribed.unread, undescribed.leavesAtSearch) = (10, 1)
         let behindBy = slide(slow(28), over: undescribed)
-        check("an app that is not in front any more is asked nothing more: not where its bar stands after a step, and not again for a page it has not described",
-              left.steps == [true] && left.state.reads == 0 && left.state.pressed.isEmpty && behindBy.state.searches == 1 && behindBy.steps.isEmpty && behindBy.state.pressed.isEmpty,
-              "after the step its bar was asked \(left.state.reads) times, \(told(left)); asked for its page \(behindBy.state.searches) times, \(told(behindBy))")
+        var turning = page()
+        turning.leavesAtPageCheck = 2
+        let turned = slide(slow(28), over: turning) { $0.state.withLockUnchecked { $0.pageIsInFront = false } }
+        check("an app that is not in front any more is asked nothing more: not where its bar stands after a step, not again for a page it has not described, and not what the page in front shows",
+              left.steps == [true] && left.state.reads == 0 && left.state.pressed.isEmpty && behindBy.state.searches == 1 && behindBy.steps.isEmpty && behindBy.state.pressed.isEmpty
+                  && turned.steps == [true] && turned.state.pageChecks == 2 && turned.state.searches == 1 && turned.state.pressed.isEmpty,
+              "after the step its bar was asked \(left.state.reads) times, \(told(left)); asked for its page \(behindBy.state.searches) times, \(told(behindBy)); "
+                  + "with its bar's page behind another, asked for a page \(turned.state.searches) times, \(told(turned))")
+
+        // The app may go behind another between the look at it and the question that the look was for: here as its bar
+        // says where the video is before the first step, and as its page is looked through for a bar that says
+        // nothing. It is looked at again before the next question, and that one is not asked then: which page is in
+        // front, and whether that bar's page is.
+        var leavingAsAsked = page()
+        leavingAsAsked.onRead = { asked in
+            if asked == 1 { (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.isInFront = false } }
+        }
+        let leftAsAsked = slide(slow(28), over: leavingAsAsked)
+        check("an app that went behind another as its bar said where the video is, is not asked which page is in front",
+              leftAsAsked.steps.isEmpty && leftAsAsked.state.pageChecks == 0 && leftAsAsked.state.pressed.isEmpty,
+              "asked which page is in front \(leftAsAsked.state.pageChecks) times, \(told(leftAsAsked))")
+        var leavingAsSought = page()
+        leavingAsSought.leavesAtSearch = 2
+        let leftAsSought = slide(slow(8), over: leavingAsSought) { $0.state.withLockUnchecked { $0.bar = nil } }
+        check("an app that went behind another as its page was looked through for a bar that says nothing is not asked whether that bar's page is in front",
+              leftAsSought.state.searches == 2 && leftAsSought.state.pageChecks == 0 && leftAsSought.state.pressed.isEmpty,
+              "its page looked through \(leftAsSought.state.searches) times and asked \(leftAsSought.state.pageChecks) times whether the bar's page is in front, \(told(leftAsSought))")
 
         // The fourth step of this slide is the first of a run of ten. As it is made, the switch goes off.
         var long = MadeUpKeyboard.Bar()
@@ -261,9 +288,79 @@ extension SelfTest {
         let renamed = slide(slow(28), over: page()) { $0.state.withLockUnchecked { $0.pageIsInFront = false } }
         check("where the page in front shows the bar of a video as long, the slide goes on with that bar",
               renamed.steps == [true, true, true] && renamed.state.pressed.isEmpty && renamed.state.searches == 2, "\(told(renamed)), asked for the bar \(renamed.state.searches) times")
+        // A browser that never calls a page the same twice. Every bar seems to be on a page behind another, and is
+        // found again on the page in front where it last said it stands: the same bar. The slide goes on as over any
+        // other browser, its steps are measured, and a flick goes out in runs.
+        var unnamed = page(plays: false)
+        unnamed.neverCallsAPageTheSame = true
+        let anew = slide(slow(28), over: unnamed), anewFlick = slide(slow(28) + [40], over: unnamed)
+        check("a browser that never calls a page the same twice is stepped like any other, and its page is looked through once for every step that goes by itself and every run",
+              anew.steps == [true, true, true] && anew.state.pressed.isEmpty && anew.off.map { abs($0) < 0.01 } == true && anew.state.searches == 1 + anew.state.pageChecks
+                  && anewFlick.steps.count == flick.steps.count && anewFlick.off.map { abs($0) < 0.01 } == true,
+              "\(told(anew)), its page looked through \(anew.state.searches) times and asked for \(anew.state.pageChecks) times; \(anewFlick.steps.count) steps of a flick that is \(flick.steps.count) elsewhere")
+        // And one in which every look at the page in front finds the bar of yet another video as long. Nobody could
+        // step that, and nobody goes on looking: the second such in a row, with no step between them, ends the slide.
+        var restless = unnamed
+        restless.standsFurtherAtSearch = 10
+        let lookedAt = slide(slow(28), rest: 0.9, over: restless)
+        let calmAgain = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
+        check("a browser that shows another bar at every look is not looked at for ever: the slide ends, no key is pressed, and the bar is not given up for it",
+              lookedAt.steps.isEmpty && lookedAt.state.pressed.isEmpty && lookedAt.state.searches == 3 && calmAgain.steps == [true] && calmAgain.state.pressed.isEmpty,
+              "\(told(lookedAt)), its page looked through \(lookedAt.state.searches) times; \(told(calmAgain))")
+        // A page may make its seek bar anew, as one does that draws its controls again. What stood for the bar until
+        // then says nothing from there on, on the same page. The bar is looked for again, found where it stood and
+        // asked there. Here that happens after the first step and again after the second.
+        var remade = page(plays: false)
+        remade.onStep = { made in
+            guard made <= 2 else { return }
+            (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.barsMade += 1 }
+        }
+        let anewTwice = slide(slow(28), over: remade)
+        check("a bar that its page makes anew after a step says nothing where it was, is found where it stood and asked there, and the slide goes on",
+              anewTwice.steps == [true, true, true] && anewTwice.state.pressed.isEmpty && anewTwice.off.map { abs($0) < 0.01 } == true && anewTwice.state.searches == 3,
+              "\(told(anewTwice)), its page looked through \(anewTwice.state.searches) times")
+        // The same where the app calls the page something else by then as well.
+        remade.neverCallsAPageTheSame = true
+        let anewElsewhere = slide(slow(28), over: remade)
+        check("and so where its app calls the page something else by then",
+              anewElsewhere.steps == [true, true, true] && anewElsewhere.state.pressed.isEmpty && anewElsewhere.off.map { abs($0) < 0.01 } == true, told(anewElsewhere))
+        // A page that makes its bar anew every time the bar is asked: what stood for the bar says nothing, and a look
+        // at the page finds one where it stood. Nobody could step that, and nobody goes on looking: after the second
+        // look in a row with no step between them, a bar that says nothing there either is gone. No step went to it,
+        // so the next slide asks the page again.
+        var everAnew = page()
+        everAnew.onRead = { _ in (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.barsMade += 1 } }
+        let soughtTwice = slide(slow(28), rest: 0.9, over: everAnew)
+        let foundAfterThat = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
+        check("a page that makes its bar anew every time the bar is asked is not looked through for ever: the slide ends, no key is pressed, and the bar is not given up for it",
+              soughtTwice.steps.isEmpty && soughtTwice.state.pressed.isEmpty && soughtTwice.state.searches == 3
+                  && foundAfterThat.steps == [true] && foundAfterThat.state.pressed.isEmpty,
+              "\(told(soughtTwice)), its page looked through \(soughtTwice.state.searches) times; \(told(foundAfterThat))")
+        // A page may also put its bar away while the finger rests, as one does that hides its controls. No step has
+        // gone to that bar, so nothing is known against it, and the next slide asks the page again.
+        let putAway = slide(slow(8), over: page()) { $0.state.withLockUnchecked { $0.bar = nil } }
+        let afterItWasPutAway = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
+        check("a bar that its page puts away before a step has gone to it ends the slide with no key, and is tried again at the next",
+              putAway.state.searches == 2 && putAway.state.pressed.isEmpty && afterItWasPutAway.steps == [true] && afterItWasPutAway.state.pressed.isEmpty,
+              "its page looked through \(putAway.state.searches) times, \(told(putAway)); \(told(afterItWasPutAway))")
+        // Three pages come to the front one after another, each as the bar before it makes its first step, and each
+        // with a video as long whose bar says something else. Each is stepped as it comes: the bars that were taken
+        // up are counted from the last step, and not over the whole slide.
+        let turns = OSAllocatedUnfairLock(initialState: 0)
+        var leafing = page(plays: false)
+        leafing.onStep = { made in
+            guard made == 1, turns.withLock({ $0 += 1; return $0 }) <= 3 else { return }
+            (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.turn(to: .init()) }
+        }
+        let leafed = slide(slow(58), rest: 0.9, over: leafing)
+        let each = (0...2).map { leafed.state.behind[$0]?.steps.count ?? 0 } + [leafed.state.bar?.steps.count ?? 0]
+        check("pages that come to the front one after another, each with a video as long, are each stepped as they come",
+              each.prefix(3) == [1, 1, 1] && each[3] >= 1 && leafed.state.pressed.isEmpty, "\(each.map(String.init).joined(separator: ", ")) steps; \(told(leafed))")
+        // After its first three steps the flick goes out in runs of ten.
+        let runs = (flick.steps.count - 3 + SteppedSlide.most - 1) / SteppedSlide.most
         check("the page in front is asked for before every step that goes by itself and once before every run",
-              forward.state.pageChecks == 3 && flick.state.pageChecks >= 4 && flick.state.pageChecks <= 3 + (flick.steps.count - 3 + SteppedSlide.most - 1) / SteppedSlide.most + 1,
-              "\(forward.state.pageChecks) times for 3 steps, \(flick.state.pageChecks) times for \(flick.steps.count)")
+              forward.state.pageChecks == 3 && (3 + runs...3 + runs + 1).contains(flick.state.pageChecks),
+              "\(forward.state.pageChecks) times for 3 steps, \(flick.state.pageChecks) times for \(flick.steps.count), which are \(runs) runs after the first three")
 
         // A browser that is busy for a moment is slow, and its bar is not gone for that.
         var sluggish = MadeUpKeyboard.Bar(), frozen = MadeUpKeyboard.Bar(), heavy = MadeUpKeyboard.Bar()
@@ -271,14 +368,66 @@ extension SelfTest {
         let once = slide(slow(28), rest: 0.9, over: page(sluggish))
         let stuck = slide(slow(28), rest: 0.9, over: page(frozen))
         let thawed = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
-        check("a bar that is slow to say where its video is, is asked once more and not taken to be gone; one that stays slow ends the slide, and neither is remembered for it",
+        check("a bar that is slow to say where its video is, is asked once more and not taken to be gone; one that stays slow ends the slide after the second question, and is tried again at the next",
               once.steps == [true, true, true] && once.state.pressed.isEmpty && stuck.steps.isEmpty && stuck.state.pressed.isEmpty
-                  && thawed.steps == [true] && thawed.state.pressed.isEmpty, [once, stuck, thawed].map(told).joined(separator: "; "))
+                  && stuck.state.bar?.slowReads == 98 && thawed.steps == [true] && thawed.state.pressed.isEmpty,
+              [once, stuck, thawed].map(told).joined(separator: "; ") + "; the one that stayed slow was asked \(100 - (stuck.state.bar?.slowReads ?? 100)) times")
         let slowStep = slide([32], rest: 0.9, over: page(heavy))
         let afterSlowStep = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
         check("a step that the page is slow to take ends the slide with no step more and no key, and the bar is tried again at the next slide",
               slowStep.steps == [true] && slowStep.state.pressed.isEmpty && afterSlowStep.steps == [true] && afterSlowStep.state.pressed.isEmpty,
               told(slowStep) + "; " + told(afterSlowStep))
+        // A page that is too slow at every slide would end each one after a step, and no key would ever do it instead.
+        _ = slide([32], rest: 0.9, over: page(heavy), afterAnother: true)
+        let keptUp = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
+        _ = slide([32], rest: 0.9, over: page(heavy), afterAnother: true)
+        // A slide that is too short for a step says nothing about how fast the page is.
+        let tooShort = slide(slow(2), rest: 0.1, over: page(), afterAnother: true)
+        let slowAgain = slide([32], rest: 0.9, over: page(heavy), afterAnother: true)
+        let leftToKeys = slide([32], rest: 0, over: page(), afterAnother: true)
+        check("a bar whose page was too slow at two slides running is left to the keys from then on, and only a slide that it kept up with in between starts the count again",
+              keptUp.steps == [true] && tooShort.steps.isEmpty && slowAgain.steps == [true] && leftToKeys.steps.isEmpty && leftToKeys.state.pressed == "→→→→",
+              [keptUp, tooShort, slowAgain, leftToKeys].map(told).joined(separator: "; "))
+
+        // A bar that stays slow to say where its video is ends every slide before a step, and no key would ever do it
+        // instead. After two such slides running the keys do. And a page that is too busy to say where its bar stands
+        // is not looked through for the bar on top of that.
+        let frozenOnce = slide(slow(28), rest: 0.9, over: page(frozen))
+        _ = slide(slow(28), rest: 0.9, over: page(frozen), afterAnother: true)
+        let keysForFrozen = slide([32], rest: 0, over: page(), afterAnother: true)
+        check("a bar that was too slow to say where its video is at two slides running is left to the keys as well, and its page is not looked through for it",
+              frozenOnce.steps.isEmpty && frozenOnce.state.searches == 1 && keysForFrozen.steps.isEmpty && keysForFrozen.state.pressed == "→→→→",
+              "\(told(frozenOnce)), its page looked through \(frozenOnce.state.searches) times; \(told(keysForFrozen))")
+
+        // After a step a page may be busy for a moment. A question that comes then waits, and comes back empty.
+        var busy = MadeUpKeyboard.Bar()
+        (busy.lag, busy.busyAfter) = (0.1, 2)
+        let waited = slide(slow(28), rest: 0.9, over: page(busy))
+        check("the time that a page was too busy to say anything is not taken from what its bar gets to answer a step in",
+              waited.steps == [true, true, true] && waited.state.pressed.isEmpty, told(waited))
+
+        // A page that goes behind another may take its bar along: asked there, the bar says nothing any more. It has
+        // not failed for that, and it is stepped again when its page is back in front.
+        var unhurried = MadeUpKeyboard.Bar()
+        unhurried.lag = 0.5
+        var tabbed = page(unhurried)
+        tabbed.behindAreGone = true
+        let wentBehind = slide(slow(28), over: tabbed) { $0.state.withLockUnchecked { $0.turn(to: nil) } }
+        let inFrontAgain = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
+        check("a bar that is gone because its page went behind another, before it had answered a step, is stepped again when the page is back",
+              steps(wentBehind) == "1 and 0 steps" && wentBehind.state.pressed.isEmpty && inFrontAgain.steps == [true] && inFrontAgain.state.pressed.isEmpty,
+              "\(steps(wentBehind)), \(told(wentBehind)); \(told(inFrontAgain))")
+
+        // The same film in another tab, at another place in it. The bar of the page behind says nothing any more.
+        var furtherOn = MadeUpKeyboard.Bar()
+        furtherOn.video = 480
+        tabbed = page()
+        tabbed.behindAreGone = true
+        let taken = slide(slow(40), over: tabbed) { $0.state.withLockUnchecked { $0.turn(to: furtherOn) } }
+        let takenAgain = slide(slow(8), rest: 0.3, over: page(furtherOn), afterAnother: true)
+        check("where another page in front shows a video as long, its bar is the one that is stepped from there on, and where it stands is not measured against the bar before",
+              steps(taken) == "2 and 2 steps" && taken.state.pressed.isEmpty && taken.off.map { abs($0) <= 1.5 } == true
+                  && takenAgain.steps == [true] && takenAgain.state.pressed.isEmpty, "\(steps(taken)), \(told(taken)); \(told(takenAgain))")
 
         // At its start a video goes nowhere on a step back, and its bar has nothing new to say. That is no bar that does
         // not answer, though it looks like one.
@@ -298,37 +447,209 @@ extension SelfTest {
         fading.answers = 1
         let faded = slide(slow(28), rest: 0.9, over: page(fading))
         let recovered = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
-        check("a bar that stops answering before anybody knows how far its steps go is left to the keys in that slide, and tried again at the next",
-              faded.steps == [true, true, true] && faded.state.pressed == "→→→" && recovered.steps == [true] && recovered.state.pressed.isEmpty,
-              told(faded) + "; " + told(recovered))
+        // The finger rests while the bar is given up, and then goes on for 18 mm, which are two keys.
+        let fadedAndOn = slide(slow(28) + Array(repeating: 0, count: 60) + slow(18), rest: 0.5, over: page(fading))
+        check("a bar that stops answering before anybody knows how far its steps go is left to the keys in that slide, which press what the finger does from there on and nothing that the bar has done, and it is tried again at the next",
+              faded.steps == [true, true, true] && faded.state.pressed.isEmpty && fadedAndOn.steps == [true, true, true] && fadedAndOn.state.pressed == "→→"
+                  && recovered.steps == [true] && recovered.state.pressed.isEmpty, [faded, fadedAndOn, recovered].map(told).joined(separator: "; "))
 
-        // From one end of the edge to the other with the level under the finger, over a film: 1,350 steps are owed, and
-        // the finger lifts at once. A second later the next slide begins.
+        // From one end of the edge to the other with the level under the finger, over a film: 1,350 steps are owed. The
+        // finger lifts after 0.3 s, and `then` is told the number of each step as it is made.
         var far = settings
         far.slideMode = .absolute
-        let filmed = MadeUpKeyboard()
-        filmed.state.withLockUnchecked { $0 = page(long, plays: false) }
-        SeekKeys.keyboard = filmed
-        Players.queue.sync { (Players.video, Players.bars) = (VideoMemory(), BarMemory()) }
-        GestureRouter.shared.apply(far)
-        func made() -> Int { filmed.state.withLockUnchecked { $0.bar?.steps.count ?? 0 } }
-        GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.05)])
-        Thread.sleep(forTimeInterval: 0.01)
-        GestureRouter.shared.handle([.slideChanged(.bottom, delta: 60 * mm, position: 0.95)])
-        pump(0.05)
-        GestureRouter.shared.handle([.slideEnded(.bottom)])
-        pump(1)
-        let before = made()
-        GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.5)])
-        GestureRouter.shared.flush()
+        let shown = OSAllocatedUnfairLock(initialState: [Double]())
+        GestureRouter.shared.shownAfterLift = { place in shown.withLock { $0.append(place) } }
+        defer { GestureRouter.shared.shownAfterLift = nil }
+        func flicked(then: ((Int) -> Void)? = nil) -> (keyboard: MadeUpKeyboard, liftedAt: Double) {
+            let filmed = MadeUpKeyboard()
+            var film = page(long, plays: false)
+            film.onStep = then
+            filmed.state.withLockUnchecked { $0 = film }
+            SeekKeys.keyboard = filmed
+            Players.queue.sync { (Players.video, Players.bars) = (VideoMemory(), BarMemory()) }
+            GestureRouter.shared.apply(far)
+            GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.05)])
+            Thread.sleep(forTimeInterval: 0.01)
+            GestureRouter.shared.handle([.slideChanged(.bottom, delta: 60 * mm, position: 0.95)])
+            pump(0.3)
+            shown.withLock { $0 = [] }
+            GestureRouter.shared.handle([.slideEnded(.bottom)])
+            GestureRouter.shared.flush()
+            return (filmed, now())
+        }
+        func settle() {
+            GestureRouter.shared.flush()
+            Players.queue.sync {}
+            GestureRouter.shared.flush()
+        }
+        let (alone, liftedAt) = flicked()
+        pump(SteppedSlide.runOn + 0.6)
+        settle()
+        let ranOn = alone.state.withLockUnchecked { $0.bar }, places = shown.withLock { $0 }
+        let lastStep = (ranOn?.steps.last?.time ?? liftedAt) - liftedAt
+        check("steps that are counted go out for three seconds after the finger has lifted, and no run begins after that",
+              (ranOn?.steps.count ?? 0) > 100 && lastStep > SteppedSlide.runOn - 0.5 && lastStep < SteppedSlide.runOn + 0.2,
+              String(format: "%d steps, the last one %.2f s after the lift", ranOn?.steps.count ?? 0, lastStep))
+        check("for as long as steps go out after the lift the overlay is told where the video is about to be, and at the end where it is: what was let go is not left on the meter",
+              places.count > 5 && places.first.map { $0 > (ranOn?.video ?? 0) + 1000 } == true && places.last.map { abs($0 - (ranOn?.video ?? -1)) < 0.01 } == true,
+              String(format: "told %d times, at first %.0f s and at last %.0f s, with the video at %.0f s", places.count, places.first ?? -1, places.last ?? -1, ranOn?.video ?? -1))
+
+        // As the 48th step is made, in the middle of a run of ten, another slide begins and is over at once: nobody is
+        // under a finger when that run would be over.
+        let (stopped, _) = flicked { made in
+            guard made == 48 else { return }
+            shown.withLock { $0 = [] }
+            GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.5), .slideEnded(.bottom)])
+        }
+        pump(0.6)
+        settle()
+        let more = stopped.state.withLockUnchecked { $0.bar?.steps.count ?? 0 } - 48, toldSince = shown.withLock { $0.count }
+        check("a slide that begins ends the stepping of the one before at its very next step, however short it is, and the overlay is not that one's any more",
+              (0...1).contains(more) && toldSince == 0, "\(more) steps after the 48th, and the overlay told \(toldSince) times")
+        // A slide for a level counts like any other. It begins as the third step is made, which goes by itself, under
+        // the finger still. Nothing is set by it: it is over before it moves.
+        let (levelled, _) = flicked { made in
+            guard made == 3 else { return }
+            shown.withLock { $0 = [] }
+            GestureRouter.shared.handle([.slideBegan(.right, position: 0.5), .slideEnded(.right)])
+        }
+        pump(0.3)
+        settle()
+        let afterLevel = levelled.state.withLockUnchecked { $0.bar?.steps.count ?? 0 } - 3, toldAfterLevel = shown.withLock { $0.count }
+        check("a slide for a level ends the stepping too, and what the step before it did is not put on the overlay",
+              afterLevel == 0 && toldAfterLevel == 0, "\(afterLevel) steps after the third, and the overlay told \(toldAfterLevel) times")
+        // The same as a step is being read back: the bar is not asked where that one took the video.
+        var asked = MadeUpKeyboard.Bar()
+        asked.lag = 0.25
+        var interrupted = page(asked)
+        interrupted.onStep = { _ in
+            (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.reads = 0 }
+            GestureRouter.shared.handle([.slideBegan(.bottom, position: 0.5), .slideEnded(.bottom)])
+        }
+        let cutShort = slide(slow(8), rest: 0.4, over: interrupted)
+        check("once another slide has begun, the bar of the one before is not asked where its last step took the video",
+              cutShort.steps == [true] && cutShort.state.reads <= 1, "\(told(cutShort)), asked \(cutShort.state.reads) times after the step")
+
+        // The app may take its time to say which page is in front. A step that waited for that is not made either
+        // once another slide has begun: here one for a level, which is over before it moves.
+        func levelSlide() { GestureRouter.shared.handle([.slideBegan(.right, position: 0.5), .slideEnded(.right)]) }
+        var dawdling = page()
+        dawdling.pageCheckTakes = 0.15
+        dawdling.onPageCheck = { _ in levelSlide() }
+        let overtaken = slide(slow(8), rest: 0.4, over: dawdling)
+        check("a step that waited for the app to say which page is in front is not made once another slide has begun",
+              overtaken.steps.isEmpty && overtaken.state.pressed.isEmpty, told(overtaken))
+        // A bar that says nothing is looked for on the page in front. Not once another slide has begun: here as the
+        // bar is asked where its first step took the video, which it does not say, because its page has made it anew.
+        var mute = page()
+        mute.readTakes = 0.15
+        mute.onStep = { _ in (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.barsMade += 1 } }
+        mute.onRead = { asked in if asked == 2 { levelSlide() } }
+        let unsought = slide(slow(8), rest: 0.5, over: mute)
+        check("a bar that says nothing is not looked for on the page in front once another slide has begun",
+              unsought.steps == [true] && unsought.state.searches == 1, "\(told(unsought)), its page looked through \(unsought.state.searches) times")
+        // The steps of a flick end early where the app goes behind another, here as the 48th is made. What was
+        // still owed is let go there as well, and the steps of the run that did go out are counted.
+        let (wentBehindMidway, _) = flicked { made in
+            guard made == 48 else { return }
+            (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.isInFront = false }
+        }
+        pump(0.6)
+        settle()
+        let leftAt = wentBehindMidway.state.withLockUnchecked { $0.bar?.video ?? -1 }, toldLast = shown.withLock { $0.last }
+        check("where the steps of a flick end early because the app went behind another, the overlay is told last where the video is",
+              toldLast.map { abs($0 - leftAt) < 0.01 } == true, String(format: "told %.0f s last, with the video at %.0f s", toldLast ?? -1, leftAt))
+        // The 48th step is one that the page is slow to take, in the middle of a run of ten. No step is sent after it.
+        // The steps of the run that went out before it are counted, and the late one is not: it may still arrive, as
+        // it does here, and nobody can tell.
+        let (lateMidway, _) = flicked { made in
+            guard made == 47 else { return }
+            (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.bar?.slowSteps = 1 }
+        }
+        pump(0.6)
+        settle()
+        let lateAt = lateMidway.state.withLockUnchecked { $0.bar?.video ?? -1 }, toldOfLate = shown.withLock { $0.last }
+        check("where the steps of a run end early because the page was slow to take one, the overlay is told last where the steps before that one took the video",
+              toldOfLate.map { abs($0 - (lateAt - 5)) < 0.01 } == true,
+              String(format: "told %.0f s last, with the video at %.0f s after a late step that arrived all the same", toldOfLate ?? -1, lateAt))
+        // The same where the bar goes as the 48th step is sent to it: its page has put it away.
+        let (wentMidway, _) = flicked { made in
+            guard made == 47 else { return }
+            (SeekKeys.keyboard as? MadeUpKeyboard)?.state.withLockUnchecked { $0.bar?.goneAfter = 47 }
+        }
+        pump(0.6)
+        settle()
+        let wentAt = wentMidway.state.withLockUnchecked { $0.bar?.video ?? -1 }, toldAsItWent = shown.withLock { $0.last }
+        check("where the steps of a run end early because the bar went, the overlay is told last where the video is",
+              toldAsItWent.map { abs($0 - wentAt) < 0.01 } == true, String(format: "told %.0f s last, with the video at %.0f s", toldAsItWent ?? -1, wentAt))
+        // An app that is too busy to say which page is in front is too slow like a page that is slow to take a step:
+        // after two slides that ended so, the keys do it.
+        var absent = page()
+        absent.busyAtPageChecks = 1
+        let lateLook = slide([32], rest: 0.9, over: absent)
+        _ = slide([32], rest: 0.9, over: absent, afterAnother: true)
+        let keysInstead = slide([32], rest: 0, over: page(), afterAnother: true)
+        check("an app that was too slow to say which page is in front at two slides running leaves the bar to the keys as well",
+              lateLook.steps.isEmpty && lateLook.state.pressed.isEmpty && keysInstead.steps.isEmpty && keysInstead.state.pressed == "→→→→",
+              "\(told(lateLook)); \(told(keysInstead))")
+        // The same where it is a bar that says nothing whose page the app is too slow to speak of: here one that its
+        // page has put away before a step.
+        var mislaid = page()
+        mislaid.busyAtPageChecks = 1
+        let slowToSay = slide(slow(8), rest: 0.9, over: mislaid) { $0.state.withLockUnchecked { $0.bar = nil } }
+        _ = slide(slow(8), rest: 0.9, over: mislaid, afterAnother: true) { $0.state.withLockUnchecked { $0.bar = nil } }
+        let keysForSilent = slide([32], rest: 0, over: page(), afterAnother: true)
+        check("an app that was too slow to say whether the page of a bar that says nothing is in front, at two slides running, leaves the bar to the keys as well",
+              slowToSay.state.pageChecks == 1 && slowToSay.state.pressed.isEmpty && keysForSilent.steps.isEmpty && keysForSilent.state.pressed == "→→→→",
+              "asked \(slowToSay.state.pageChecks) times whether the bar's page is in front, \(told(slowToSay)); \(told(keysForSilent))")
+        // A slide that the bar answered shows that its page is not too slow, though the next slide cut it off: here
+        // as its second step is made.
+        _ = slide([32], rest: 0.9, over: page(heavy))
+        var cutOff = page()
+        cutOff.onStep = { made in if made == 2 { levelSlide() } }
+        let answeredAndCut = slide(slow(28), rest: 0.4, over: cutOff, afterAnother: true)
+        _ = slide([32], rest: 0.9, over: page(heavy), afterAnother: true)
+        let countedAnew = slide(slow(8), rest: 0.3, over: page(), afterAnother: true)
+        check("a slide that the bar answered starts the count of slow slides again, though the next slide cut it off",
+              answeredAndCut.steps == [true, true] && countedAnew.steps == [true] && countedAnew.state.pressed.isEmpty,
+              "\(told(answeredAndCut)); \(told(countedAnew))")
+
+        // A slide that the next one cut off before its bar had answered a step shows nothing of the kind: here as its
+        // first step is made. The count of slow slides goes on over it.
+        _ = slide([32], rest: 0.9, over: page(heavy))
+        var cutEarly = page()
+        cutEarly.onStep = { made in if made == 1 { levelSlide() } }
+        let unansweredAndCut = slide(slow(8), rest: 0.4, over: cutEarly, afterAnother: true)
+        _ = slide([32], rest: 0.9, over: page(heavy), afterAnother: true)
+        let stillCounted = slide([32], rest: 0, over: page(), afterAnother: true)
+        check("a slide that the next one cut off before its bar had answered a step does not start the count of slow slides again",
+              unansweredAndCut.steps == [true] && stillCounted.steps.isEmpty && stillCounted.state.pressed == "→→→→",
+              "\(told(unansweredAndCut)); \(told(stillCounted))")
+
+        // The overlay's side of it, on one of the test's own that shows nothing.
+        var led = ScrubSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        if let reading = PlayerReading(position: 42, length: 634, isPlaying: false) { led.answered(reading, by: Player.all[0], at: 0) }
+        let overlay = HUD(isLocked: { false }, notices: NotificationCenter())
+        func kept(_ content: HUDModel.Content, visible: Bool) -> Double? {
+            (overlay.model.content, overlay.model.visible, overlay.model.track) = (content, visible, nil)
+            if let playhead = led.playhead { overlay.keepMeter(playhead: playhead) }
+            defer { overlay.model.visible = false }
+            return overlay.model.track?.place
+        }
+        let keeps = [kept(.meter(target: .playback, edge: .bottom), visible: true), kept(.meter(target: .playback, edge: .bottom), visible: false),
+                     kept(.meter(target: .volume, edge: .right), visible: true), kept(.toast(corner: nil, symbol: "", label: ""), visible: true)]
+        check("a meter is kept after the lift only while it is still up and still the playback position's", keeps == [42, nil, nil, nil],
+              keeps.map { $0.map { String(format: "%.0f", $0) } ?? "left alone" }.joined(separator: ", "))
+        // The finger lifts, and 0.6 s later a step still goes out.
+        (overlay.model.content, overlay.model.visible) = (.meter(target: .playback, edge: .bottom), true)
+        overlay.endMeter()
+        pump(0.6)
+        if let playhead = led.playhead { overlay.keepMeter(playhead: playhead) }
         pump(0.5)
-        let more = made() - before
-        GestureRouter.shared.handle([.slideEnded(.bottom)])
-        // What the first one still owed goes out for three seconds after its finger lifted, and no longer.
-        GestureRouter.shared.flush()
-        Players.queue.sync {}
-        GestureRouter.shared.flush()
-        check("a slide that begins ends the stepping of the one before at once", before > 20 && more <= SteppedSlide.most, "\(before) steps in the first second, then \(more) more")
+        let stillUp = overlay.model.visible
+        pump(0.6)
+        check("a meter that is kept stays up past the time it would have gone, and goes 0.9 s after it was last kept", stillUp && !overlay.model.visible,
+              "up 1.1 s after the lift: \(stillUp), and 1.7 s after it: \(overlay.model.visible)")
 
         // A step goes to the bar and not to what has the keyboard, so neither a text field nor a password field holds it.
         state = page()
