@@ -23,12 +23,12 @@ public enum SeekBar {
         }
     }
 
-    /// The longest words that are read, in UTF-16 units, the most numbers in them and the most digits in one. Two
-    /// times are at most six numbers. A page can write anything it likes there, and words that are longer are not
-    /// read at all.
-    private static let longest = 200, mostNumbers = 6, mostDigits = 6
+    /// The longest words that are read, in UTF-16 units. A page can write anything it likes there, and words that
+    /// are longer are not read at all. What they come to is held to what a player may say: `PlayerReading` takes
+    /// nothing longer than a million seconds.
+    private static let longest = 200
     /// What may stand alone between two digits of one number: a point, a comma, an apostrophe or a space, as in
-    /// 3.5, 1,000, 1'000 and 1 000, and what Arabic writes for the first two.
+    /// 3.5, 1,000, 1'000 and 1 000, and what Arabic writes for the first two. A number written so is no part of a time.
     private static let within: Set<Unicode.Scalar> = [".", ",", "'", "\u{2019}", " ", "\u{A0}", "\u{2009}", "\u{202F}", "\u{66B}", "\u{66C}"]
 
     /// Where the video is and how long it is, if this slider is a seek bar that says so. Whether it plays is not for
@@ -42,16 +42,20 @@ public enum SeekBar {
     ///
     /// A slider that counts in seconds also says how its words are meant, so there a part of a time may be left out
     /// for being nought, as the W3C's own example of a seek slider does with "1 Minute 30 Seconds of 5 Minutes" at 90
-    /// of 300.
+    /// of 300. Everywhere else the time gone is written in minutes and seconds at least as well: near its left end a
+    /// slider that counts a share stands close to any time, and "Page 2 of 320, 1%" is none.
     ///
     /// A browser may give a page's sliders no numbers at all until a screen reader is switched on, and their words all
     /// the same. Both ends are nought then, and the words alone are gone by.
-    /// ponytail: a slider that is no seek bar and says two clock times, "9:00 to 17:00", is taken for one there. If
-    /// that ever happens, ask such a slider for what it is called as well.
-    /// ponytail: and words alone that leave out a part are parted in the wrong place, "1 Minute 30 Seconds of
-    /// 5 Minutes" into 1 s of 30:05. Only a number, or the name of a unit in every language, would say otherwise.
+    /// ponytail: a slider that is no seek bar and says two clock times, "9:00 to 17:00", is taken for one, there and
+    /// wherever its numbers stand at the same share. If that ever happens, ask such a slider for what it is called
+    /// as well.
+    /// ponytail: and words alone that leave out a part are read as minutes and seconds whatever they were, "1 Hour
+    /// 30 Seconds of 2 Hours 5 Minutes" as 1:30 of 2:05. Only a number, or the name of a unit in every language,
+    /// would say otherwise.
     /// ponytail: a time whose parts stand apart by a point, a comma or one space, "10.34" or "10 34", is one number
-    /// here and no time, so that 3.5 of 5.0 and 1,000 of 5,000 are none either. Such a bar is left to the keys.
+    /// here and no time, so that 3.5 of 5.0 and 1,000 of 5,000 are none either, and so is one that is written to the
+    /// tenth of a second. Such a bar is left to the keys.
     public static func reading(of said: Said, isPlaying: Bool = false) -> PlayerReading? {
         let wordsAlone = said.least == 0 && said.most == 0
         let span = said.most - said.least, now = said.value - said.least
@@ -64,18 +68,18 @@ public enum SeekBar {
                 return PlayerReading(position: min(max(0, now), length), length: length, isPlaying: isPlaying)
             }
         }
-        // Two times that are written alike part in the middle, so that is tried first: "0:25 of 10:34" is not nought of 25:10:34.
-        for gone in [numbers.count / 2, 1, 2, 3] where (1...3).contains(gone) && (2...3).contains(numbers.count - gone) {
+        // Nothing says how the words are meant from here on, so each time has two parts or three: "1:02:03" is one
+        // time and no two. The shorter way of writing the time gone is tried first.
+        for gone in 2...3 where (2...3).contains(numbers.count - gone) {
             guard let position = seconds(numbers[..<gone]), let length = seconds(numbers[gone...]), length > 0, position <= length else { continue }
             if wordsAlone {
                 // With no number to hold them to, the words could be parted in the wrong place. No video goes on for a day.
                 guard length < 86400 else { continue }
                 return PlayerReading(position: position, length: length, isPlaying: isPlaying)
             }
-            let inSeconds = abs(span - length) <= 1
-            let place = inSeconds ? now : now / span * length
-            // A time is written to the second, and a share often to the hundredth and no finer.
-            guard abs(place - position) <= (inSeconds ? 1.5 : max(1.5, length * 0.006)) else { continue }
+            // A slider that counts a share. A time is written to the second, and a share often to the hundredth and no finer.
+            let place = now / span * length
+            guard abs(place - position) <= max(1.5, length * 0.006) else { continue }
             return PlayerReading(position: min(max(0, place), length), length: length, isPlaying: isPlaying)
         }
         return nil
@@ -88,29 +92,23 @@ public enum SeekBar {
     }
 
     /// The numbers written in a text, in any script that writes them with ten digits. nil if it is too long to be a
-    /// time. Digits with one sign of `within` between them are one number, and what follows the sign is its
-    /// fraction: 45.2 is that, and 1,000 is one number as well, whatever it comes to.
+    /// time. Digits with one sign of `within` between them are one number: a price, a mark out of five, a count in
+    /// the thousands. What it comes to does not matter, because it is no part of a time: it is given as no number
+    /// at all, which is below, above and equal to nothing.
     private static func numbers(in text: String) -> [Double]? {
         guard text.utf16.count <= longest else { return nil }
-        // `digits` of the number that is being read, `place` of the next digit in it, and whether the last sign
-        // was one that may stand within a number.
-        var numbers: [Double] = [], digits = 0, place = 1.0, isWithin = false
+        // `digits` of the number that is being read, and whether the last sign was one that may stand within a number.
+        var numbers: [Double] = [], digits = 0, isWithin = false
         for scalar in text.unicodeScalars {
             guard scalar.properties.numericType == .decimal, let digit = scalar.properties.numericValue else {
                 isWithin = digits > 0 && !isWithin && within.contains(scalar)
                 if !isWithin { digits = 0 }
                 continue
             }
-            if digits == 0 {
-                numbers.append(0)
-                place = 1
-            } else if isWithin || place < 1 {
-                place /= 10
-            }
+            if digits == 0 { numbers.append(0) }
+            numbers[numbers.count - 1] = isWithin ? .nan : numbers[numbers.count - 1] * 10 + digit
             isWithin = false
             digits += 1
-            guard digits <= mostDigits, numbers.count <= mostNumbers else { return nil }
-            numbers[numbers.count - 1] = place < 1 ? numbers[numbers.count - 1] + digit * place : numbers[numbers.count - 1] * 10 + digit
         }
         return numbers
     }
@@ -120,10 +118,9 @@ public enum SeekBar {
         isATime(parts) ? parts.reduce(0) { $0 * 60 + $1 } : nil
     }
 
-    /// Whether numbers can be the parts of one time. All but the first stay below sixty, and only the last may have
-    /// a fraction: where a space made one number of "25 10", it is no tenth of a minute.
+    /// Whether numbers can be the parts of one time. All but the first stay below sixty.
     private static func isATime(_ parts: ArraySlice<Double>) -> Bool {
-        parts.dropFirst().allSatisfy { $0 < 60 } && parts.dropLast().allSatisfy { $0 == $0.rounded() }
+        parts.dropFirst().allSatisfy { $0 < 60 }
     }
 
     /// Every time that numbers can be which are, in their order, some of hours, minutes and seconds: 5 is five
@@ -190,8 +187,8 @@ public struct SteppedSlide {
     /// step that is read back puts it right. Take the mean as it is measured if such a page turns up.
     static let grain = 1.25
     /// A step is measured only if the bar last said where the video is at most so long before, in seconds a step.
-    /// A video may play once faster or slower than it is taken to, at twice the speed or not at all, and over this
-    /// long that still puts a step within half a `grain`. Steps that are read back in a row are 0.1 s apart.
+    /// Over a longer rest too little is known of how far the video played by itself. Steps that are read back in a
+    /// row are 0.1 s apart.
     static let brief = 0.6
     /// A step that takes the video further than this is none, in seconds. A slider that the browser moves itself goes
     /// a twentieth of its length: six minutes of a film of two hours.
@@ -201,7 +198,7 @@ public struct SteppedSlide {
     static let fastest = 4.0
     /// For so long after the finger has lifted, steps that are counted still go out, in seconds. A choice of feel and
     /// no measurement: a fast slide along the whole edge is worth 28 minutes of a film of two hours, 340 steps of
-    /// 5 s, and with 5 ms between them and what a step takes this is time enough for those.
+    /// 5 s. How many of those a browser takes in this time has not been measured.
     public static let runOn = 3.0
 
     /// How far a step goes, in seconds, once two have been measured.
@@ -230,8 +227,9 @@ public struct SteppedSlide {
     }
 
     private struct Move { let mm: Double, speed: Double, position: Double }
-    /// A step that is being read back: when it went out, what the bar said before it, and whether it went back.
-    private struct Probe { let at: Double, said: Double, isBack: Bool }
+    /// A step that is being read back: when it went out, what the bar said before it, where the video was taken to
+    /// be then, and whether it went back.
+    private struct Probe { var at: Double; let said: Double, was: Double, isBack: Bool }
     /// Where the bar last said the video is, when, and the steps that have gone out one at a time since: forward
     /// less back, which is what they come to.
     private struct Since { let place: Double, at: Double; var steps = 0 }
@@ -250,8 +248,9 @@ public struct SteppedSlide {
     private var isSure = false
     /// nil once a run has moved the video, which nobody measures.
     private var since: Since?
-    /// What the steps that were measured came to: seconds, and how many steps.
-    private var chain: (went: Double, steps: Int)?
+    /// What the steps that were measured in a row came to: seconds, how many steps, which way they went, and for
+    /// how long of that the video may have played at another speed than it was taken to.
+    private var chain: (went: Double, steps: Int, isBack: Bool, played: Double)?
     /// Seconds that the finger has asked for and no step has answered.
     private var owed = 0.0
     /// Where the finger pointed when it last moved, where the level is the finger's place on the edge. nil until then.
@@ -264,6 +263,9 @@ public struct SteppedSlide {
     private var steppedAt = -Double.infinity
     /// Steps in a row that went unanswered, and whether one of them was any other than a step back at the start.
     private var misses = 0, missedElsewhere = false
+    /// Where the finger points to a place: how often steps have taken the video past that place since the finger
+    /// last moved, and whether they have got it as near as they do, so that none is due until it moves again.
+    private var crossings = 0, isHeld = false
     private var liftedAt: Double?
 
     /// `edgeMM` is the part of the edge that a finger can use. `time` is when the slide began.
@@ -302,6 +304,38 @@ public struct SteppedSlide {
 
     public mutating func lifted(at time: Double) { liftedAt = time }
 
+    /// A question to the bar came back empty after so long: its page was busy, and said nothing at all. In that time
+    /// the bar could not say where a step took the video either, so it is no part of what the bar gets to answer in.
+    public mutating func keptWaiting(for seconds: Double) { probe?.at += seconds }
+
+    /// The page in front shows this bar now, of a video as long, and the one that was stepped is on no page in front.
+    /// Returns whether it is another bar. One that stands where the bar before last said is that bar under another
+    /// name, by all that anyone here can tell: an app may call the same page something else each time it is asked.
+    /// So is one that stands where the steps have taken the video since, or anywhere between the two: a run leaves
+    /// a bar at a place on the way. Nothing changes for it.
+    ///
+    /// Another bar is stepped from here on. It stands where it stands, and that may be old, as with the first one
+    /// when it was found. Where that one stood is no measure for it, and neither is how far that one's steps went.
+    /// So nothing is judged by it, and nothing shown, until this one has answered a step. A step that the one
+    /// before was still to answer is not waited for any more, and what that one left unanswered is not held against
+    /// this one.
+    public mutating func turned(to bar: PlayerReading, at time: Double) -> Bool {
+        guard let place = books?.place(at: time) else { return false }
+        guard bar.position <= min(lastSaid, place) - Self.told || bar.position >= max(lastSaid, place) + Self.told else { return false }
+        books = Playhead(bar, earliest: 0, at: time)
+        (isSure, since, probe) = (false, nil, nil)
+        (misses, missedElsewhere) = (0, false)
+        stride = nil
+        (crossings, isHeld) = (0, false)
+        (lastSaid, readAt) = (bar.position, time)
+        if let aim { owed = aim - bar.position }
+        return true
+    }
+
+    /// The slide is over before its steps are all made. What is still owed is let go, so that the meter is left
+    /// where the steps got to.
+    public mutating func letGo() { (owed, aim) = (0, nil) }
+
     /// Whether the finger has been gone for so long that nobody would know any more what moved the video.
     public func isTooLate(at time: Double) -> Bool { liftedAt.map { time - $0 > ScrubSlide.patience } ?? false }
 
@@ -321,7 +355,9 @@ public struct SteppedSlide {
         }
         var (count, settles) = due(at: time)
         guard count != 0 else { return liftedAt == nil ? .wait(nil) : .over }
-        isCareful = stride == nil || abs(count) == 1 && time - steppedAt >= Self.rest
+        // Where the finger points to a place, the first step after a rest is read back whatever is owed: the books
+        // run at the speed that most videos play at, and over a rest they may be behind one that plays faster.
+        isCareful = stride == nil || time - steppedAt >= Self.rest && (abs(count) == 1 || aim != nil)
         // Long after the finger has gone, nobody would know any more what moves the video. A step that waits for its
         // answer takes its time, and a run goes on for as long as it is far. What is left then is let go, and the
         // meter is not left pointing at it.
@@ -344,7 +380,7 @@ public struct SteppedSlide {
 
     /// The steps that are due, back if below nought, and whether they are the last ones back to the start.
     private func due(at time: Double) -> (count: Int, settles: Bool) {
-        guard let books else { return (0, false) }
+        guard let books, !isHeld else { return (0, false) }
         let unit = stride ?? Self.nominal, place = books.place(at: time)
         // Half a step has to be owed before one is made.
         var count = Int((abs(owed) / unit - 0.5).rounded(.up))
@@ -357,23 +393,25 @@ public struct SteppedSlide {
         // Where the level is under the finger, the video is to go where the finger points, and until its bar has
         // answered a step nobody knows how far that is. So one goes out though none seems owed. It goes back, which
         // cannot end the video.
-        if count == 0, mode == .absolute, !isSure, aim != nil { return (-1, false) }
+        if count == 0, !isSure, aim != nil { return (-1, false) }
         return (owed < 0 ? -count : count, settles)
     }
 
     /// The steps that `step` asked for have gone out. One step counts for one stride whatever it turns out to have
     /// done: what a page gives is what the finger got, and it is not sent back for it.
     public mutating func stepped(_ count: Int, at time: Double) {
-        let unit = stride ?? Self.nominal
+        let unit = stride ?? Self.nominal, before = books?.place(at: time) ?? 0
         // Every step that was measured arrived, so each is taken to have until the bar says where the video is.
         _ = books?.move(by: Double(count) * unit, at: time)
         if isCareful {
-            probe = Probe(at: time, said: lastSaid, isBack: count < 0)
+            probe = Probe(at: time, said: lastSaid, was: before, isBack: count < 0)
             since?.steps += count
         } else {
             since = nil
         }
-        owed = settles ? 0 : owed - Double(count) * unit
+        // The last steps back took the video as far as it was from its start and no further. What the finger has
+        // asked for while they went out is still owed.
+        owed -= settles ? -before : Double(count) * unit
         steppedAt = time
     }
 
@@ -386,47 +424,102 @@ public struct SteppedSlide {
             return
         }
         defer { lastSaid = bar.position }
-        guard let probe, abs(bar.position - probe.said) >= Self.told else { return }
+        guard let probe, abs(bar.position - probe.said) >= Self.told else {
+            // No step has gone out since the bar last answered one, and it stands further from there than any video
+            // plays in that time. Something else has moved the video: a click on the page, a chapter. The steps
+            // to come are counted and judged from here. When the bar came to say so nobody knows, so the time that
+            // it is measured from stays.
+            if probe == nil, let since, since.steps == 0, abs(bar.position - since.place) > Self.fastest * (time - since.at) + Self.told {
+                self.since = Since(place: bar.position, at: since.at)
+                self.books = Playhead(bar, earliest: 0, at: time)
+                chain = nil
+                if let aim { owed = aim - bar.position }
+            }
+            return
+        }
         self.probe = nil
         (misses, missedElsewhere) = (0, false)
         let sure = Playhead(bar, earliest: 0, at: time)
+        var isMeasured = false
         if let since, since.steps != 0 {
             let went = bar.position - since.place, rest = time - since.at, steps = abs(since.steps)
-            if abs(went) - Self.fastest * rest > Self.wild * Double(steps) {
+            // A video that is set to repeat begins again at its end. Where it is earlier than it was, and may have
+            // come to its end since by playing or by these steps, where it is now says nothing about them. The bar
+            // counts in whole seconds, so the video may have been most of a second further on than it said.
+            let beganAgain = went < 0 && since.place + 1 + Self.fastest * rest + Self.wild * Double(max(0, since.steps)) >= books.length
+            if beganAgain {
+                // Nothing to judge it by, and nothing to learn from.
+            } else if abs(went) - Self.fastest * rest > Self.wild * Double(steps) {
                 // However long the steps were apart: no video gets this far by itself in that time.
                 isWild = true
-            } else if rest <= Self.brief * Double(steps) {
-                // Over a rest nobody knows how far the video played by itself: it may play at another speed than 1.
-                learn(abs(went - (books.isPlaying ? rest : 0)), over: steps)
+            } else if steps == 1, rest <= Self.brief {
+                // Only a step that the bar answered by itself is measured: what it says after two may be the late
+                // answer to the first of them. Over a rest nobody knows how far the video played by itself. And a
+                // step that ends at the start of the video, or at its end, may have been cut short there.
+                let isBack = since.steps < 0
+                if !(isBack ? bar.position < 1 : bar.position > books.length - 1) {
+                    learn(abs(went - (books.isPlaying ? rest : 0)), back: isBack, played: books.isPlaying ? rest : 0)
+                    isMeasured = true
+                }
+            }
+            // Where the finger points to a place, a step may take the video past it: it goes as far as it goes, and
+            // that may be further than it is taken to. Back is where the video was before. So it is taken back if
+            // that was nearer, and left where it is if not. After more steps than one, back by what is owed is
+            // somewhere in between, and that is tried. At the third time past, the video is left where it is
+            // whatever: the steps do not get it nearer, and under a finger that rests it is not sent to and fro.
+            // Where the video was before the step is what the bar said just before it: a video that plays has
+            // moved on since the bar last answered one. Or it is where the video was taken to have played to, if
+            // that is further on: a bar may say nothing new while its video plays.
+            if let aim, !beganAgain, (aim - since.place) * (aim - bar.position) < 0 {
+                crossings += 1
+                isHeld = crossings >= 3 || steps == 1 && abs(aim - max(probe.said, probe.was)) >= abs(aim - bar.position)
             }
         }
+        // Steps are measured together only in a row: each from where the one before it ended.
+        if !isMeasured { chain = nil }
         since = Since(place: bar.position, at: time)
-        // Only now is it known how far it is to either end, and to where the finger points.
-        if !isSure { owed = aim.map { $0 - bar.position } ?? owed.clamped(to: min(0, -bar.position)...max(0, sure.latest - bar.position)) }
+        // Only now is it known how far it is to either end, and to where the finger points. That is a place and no
+        // count, so it is worked out again from every answer: a step is booked as far as it was taken to go.
+        if let aim {
+            owed = aim - bar.position
+        } else if !isSure {
+            owed = owed.clamped(to: min(0, -bar.position)...max(0, sure.latest - bar.position))
+        }
         self.books = sure
         isSure = true
     }
 
     /// How far one step goes, where so many of them took the video so many seconds: the mean, as a multiple of
-    /// `grain`. The bar counts in whole seconds, so two steps are within half a second of it.
+    /// `grain`. The bar counts in whole seconds, so two steps in a row that went the same way are within half a
+    /// second of it.
     static func stride(from went: Double, over steps: Int) -> Double? {
         guard steps > 0, went.isFinite else { return nil }
         let stride = (went / Double(steps) / grain).rounded() * grain
         return stride >= grain ? stride : nil
     }
 
-    /// So many steps took the video so many seconds, as the bar said before and after them. Two steps that were
-    /// measured say how far one goes, and every one after them says it better.
-    private mutating func learn(_ went: Double, over steps: Int) {
-        let each = went / Double(steps)
-        // One that is far from the others is one that something else got into, or that the start of the video cut
-        // short: the count starts again with it.
-        if let chain, abs(each - chain.went / Double(chain.steps)) <= 1 {
-            self.chain = (chain.went + went, chain.steps + steps)
+    /// One step took the video so many seconds, as the bar said before and after it. Two steps that were measured
+    /// in a row say how far one goes, and every one after them says it better. `played` is for how long of that the
+    /// video played, in seconds.
+    private mutating func learn(_ went: Double, back: Bool, played: Double) {
+        // One that is far from the others is one that something else got into: the count starts again with it. So
+        // it does with one that went the other way. The bar counts in whole seconds, and what that takes from one
+        // step it gives to the next one the same way. There and back it is taken from both.
+        if let chain, chain.isBack == back, abs(went - chain.went / Double(chain.steps)) <= 1 {
+            self.chain = (chain.went + went, chain.steps + 1, back, chain.played + played)
         } else {
-            chain = (went, steps)
+            chain = (went, 1, back, played)
         }
-        if let chain, chain.steps >= 2, let measured = Self.stride(from: chain.went, over: chain.steps) { stride = measured }
+        guard let chain, chain.steps >= 2, let measured = Self.stride(from: chain.went, over: chain.steps) else { return }
+        // Whole seconds put the steps of a row up to a second wrong between them all. And a video that plays was
+        // taken to play at the speed of 1: it may play at twice that or hardly at all, which is up to a second
+        // more for every second it played. How far a step goes is settled once only one multiple of the grain is
+        // as near as that to what was measured.
+        // ponytail: a video that plays faster than twice the speed can still have its step measured a grain wrong,
+        // and a run is then counted an eighth wrong until the next step that is read back. Measure the speed from
+        // what the bar says between steps if that turns out to matter.
+        let off = (1 + chain.played) / Double(chain.steps)
+        if abs(chain.went / Double(chain.steps) - measured) < Self.grain - off { stride = measured }
     }
 
     /// The bar did not say in time where a step took the video. Once it is known how far a step goes, only its
@@ -454,7 +547,8 @@ public struct SteppedSlide {
             // one that rests. It is not held there.
             let aim = (move.position * books.length).clamped(to: 0...books.latest)
             (self.aim, owed) = (aim, aim - books.place(at: time))
-            overshoot = 0
+            // It points somewhere else now, and the video goes there from whichever side.
+            (overshoot, crossings, isHeld) = (0, 0, false)
         }
     }
 }
@@ -470,6 +564,8 @@ public struct BarMemory: Sendable {
     /// after which it gets another try.
     static let deafBars = 2, retry = 600.0
     private var useless: [(process: Int32, length: Double)] = []
+    /// The bars whose page was too slow at the last slide over their video.
+    private var slow: [(process: Int32, length: Double)] = []
     /// By process: how many of its bars never answered, and when the last one did not. None once one has answered.
     private var silent: [Int32: (bars: Int, since: Double)] = [:]
     private var answering: Set<Int32> = []
@@ -488,6 +584,27 @@ public struct BarMemory: Sendable {
     public mutating func answered(in process: Int32) {
         answering.insert(process)
         silent[process] = nil
+    }
+
+    /// The page of this bar was too slow, and the slide over its video ended for that. After the second such slide
+    /// in a row the bar is no use: a page that is busy after every step would end every slide after one, and no key
+    /// would ever do it instead.
+    /// ponytail: a page that was slow twice while it was loading is left to its keys for as long as any other bar
+    /// that was no use. Give such a bar another try after a while if that turns out to cost anybody.
+    public mutating func wasSlow(on length: Double, in process: Int32) {
+        if let index = slow.firstIndex(where: { $0.process == process && abs($0.length - length) <= 1.5 }) {
+            slow.remove(at: index)
+            gaveUp(on: length, in: process)
+        } else {
+            slow.append((process, length))
+            if slow.count > Self.most { slow.removeFirst() }
+        }
+    }
+
+    /// A slide over this bar's video came to its end, or the next slide cut it off after the bar had answered a
+    /// step: its page was not too slow for it.
+    public mutating func keptUp(on length: Double, in process: Int32) {
+        slow.removeAll { $0.process == process && abs($0.length - length) <= 1.5 }
     }
 
     public func isUseless(_ length: Double, in process: Int32) -> Bool {
