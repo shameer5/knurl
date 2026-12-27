@@ -200,6 +200,10 @@ public struct SteppedSlide {
     /// no measurement: a fast slide along the whole edge is worth 28 minutes of a film of two hours, 340 steps of
     /// 5 s. How many of those a browser takes in this time has not been measured.
     public static let runOn = 3.0
+    /// Where the finger points to a place and rests: so often the video is stepped there again after something else
+    /// has moved it. A choice and no measurement: a click on the page and a tab that is turned are followed, and a
+    /// page that takes the video elsewhere after every step is not stepped for as long as the finger rests.
+    static let follows = 3
 
     /// How far a step goes, in seconds, once two have been measured.
     public private(set) var stride: Double?
@@ -227,9 +231,9 @@ public struct SteppedSlide {
     }
 
     private struct Move { let mm: Double, speed: Double, position: Double }
-    /// A step that is being read back: when it went out, what the bar said before it, where the video was taken to
-    /// be then, and whether it went back.
-    private struct Probe { var at: Double; let said: Double, was: Double, isBack: Bool }
+    /// A step that is being read back: from when its answer is waited for, what the bar said before it, and whether
+    /// it went back.
+    private struct Probe { var at: Double; let said: Double, isBack: Bool }
     /// Where the bar last said the video is, when, and the steps that have gone out one at a time since: forward
     /// less back, which is what they come to.
     private struct Since { let place: Double, at: Double; var steps = 0 }
@@ -240,8 +244,9 @@ public struct SteppedSlide {
     private var speed: SlideSpeed
     private var along = 0.0
     private var counted = 0.0
-    /// What the finger did before the bar was found.
-    private var early: [Move] = []
+    /// What the finger did while nobody could say what it asks for: before the bar was found, and while the video
+    /// had ended by where it is taken to be.
+    private var kept: [Move] = []
     /// Where the video is by the books: what its bar said last, and the steps that have gone out since. Before the
     /// first answer, a guess.
     private var books: Playhead?
@@ -261,11 +266,16 @@ public struct SteppedSlide {
     private var lastSaid = 0.0
     private var readAt = -Double.infinity
     private var steppedAt = -Double.infinity
+    /// The stepping is over: `step` has said so, or what was owed was let go. A bar that is gone or threw the
+    /// video is let go as that is found out, so this holds for those too.
+    private var isOver = false
     /// Steps in a row that went unanswered, and whether one of them was any other than a step back at the start.
     private var misses = 0, missedElsewhere = false
     /// Where the finger points to a place: how often steps have taken the video past that place since the finger
     /// last moved, and whether they have got it as near as they do, so that none is due until it moves again.
     private var crossings = 0, isHeld = false
+    /// How often something else has moved the video since the finger last moved, where it points to a place.
+    private var strays = 0
     private var liftedAt: Double?
 
     /// `edgeMM` is the part of the edge that a finger can use. `time` is when the slide began.
@@ -283,8 +293,23 @@ public struct SteppedSlide {
         guard abs(along - counted) > ScrubSlide.slackMM else { return nil }
         let move = Move(mm: along - counted, speed: speed, position: position)
         counted = along
-        guard books != nil else {
-            early.append(move)
+        guard let books else {
+            kept.append(move)
+            return nil
+        }
+        // Nobody makes a step once the stepping is over, whatever ended it: a bar that is gone or threw the video,
+        // a slide that was cut short, a video that has played to its end. So nothing more is asked for, and the
+        // meter stays where the steps got to, stretched past no end any longer.
+        guard !isOver else {
+            overshoot = 0
+            return nil
+        }
+        // A video that has played to its end is stepped no more once the slide is asked what to do. Until then a
+        // step may be on its way that takes it back from its end, and its bar may yet say another place. So what
+        // the finger does now is kept, and counts from where the video turns out to be: it pushes against no end
+        // that the video is taken back from, and the meter stays where it is.
+        guard !(isSure && books.hasRunOut(at: time)) else {
+            kept.append(move)
             return nil
         }
         let wasPast = overshoot != 0
@@ -298,8 +323,17 @@ public struct SteppedSlide {
         guard books == nil, !isTooLate(at: time) else { return }
         books = Playhead(bar, earliest: 0, at: time)
         (lastSaid, readAt) = (bar.position, time)
-        for move in early { apply(move, at: time) }
-        early = []
+        for move in kept { apply(move, at: time) }
+        kept = []
+    }
+
+    /// Somebody knows where the video is now: a step has taken it from where it stood, or its bar says another
+    /// place. What the finger did while the video had ended by where it is taken to be counts from here, in the
+    /// order that it was done. Not once the stepping is over: that is let go with the rest.
+    private mutating func catchUp(at time: Double) {
+        guard !isOver else { return }
+        for move in kept { apply(move, at: time) }
+        kept = []
     }
 
     public mutating func lifted(at time: Double) { liftedAt = time }
@@ -312,7 +346,9 @@ public struct SteppedSlide {
     /// Returns whether it is another bar. One that stands where the bar before last said is that bar under another
     /// name, by all that anyone here can tell: an app may call the same page something else each time it is asked.
     /// So is one that stands where the steps have taken the video since, or anywhere between the two: a run leaves
-    /// a bar at a place on the way. Nothing changes for it.
+    /// a bar at a place on the way. And while a step is still being read back before anybody knows how far one
+    /// goes, so is one that stands where that step may have taken the video: up to as far as a step goes at the
+    /// fastest that a video plays. Nothing changes for it.
     ///
     /// Another bar is stepped from here on. It stands where it stands, and that may be old, as with the first one
     /// when it was found. Where that one stood is no measure for it, and neither is how far that one's steps went.
@@ -321,26 +357,48 @@ public struct SteppedSlide {
     /// this one.
     public mutating func turned(to bar: PlayerReading, at time: Double) -> Bool {
         guard let place = books?.place(at: time) else { return false }
-        guard bar.position <= min(lastSaid, place) - Self.told || bar.position >= max(lastSaid, place) + Self.told else { return false }
+        var (from, to) = (min(lastSaid, place), max(lastSaid, place))
+        if let probe, stride == nil {
+            let reach = Self.fastest * Self.nominal
+            if probe.isBack { from = min(from, probe.said - reach) } else { to = max(to, probe.said + reach) }
+        }
+        guard bar.position <= from - Self.told || bar.position >= to + Self.told else { return false }
         books = Playhead(bar, earliest: 0, at: time)
         (isSure, since, probe) = (false, nil, nil)
         (misses, missedElsewhere) = (0, false)
         stride = nil
         (crossings, isHeld) = (0, false)
         (lastSaid, readAt) = (bar.position, time)
-        if let aim { owed = aim - bar.position }
+        strayed(to: bar.position)
+        catchUp(at: time)
         return true
     }
 
+    /// Something else has put the video where its bar says now. Where the finger points to a place, the video is
+    /// stepped there from here: `follows` times, and after that it is left where it is until the finger moves.
+    private mutating func strayed(to place: Double) {
+        guard let aim else { return }
+        owed = aim - place
+        strays += 1
+        if strays > Self.follows { isHeld = true }
+    }
+
     /// The slide is over before its steps are all made. What is still owed is let go, so that the meter is left
-    /// where the steps got to.
-    public mutating func letGo() { (owed, aim) = (0, nil) }
+    /// where the steps got to, and a finger that moves on is owed nothing more.
+    public mutating func letGo() { (owed, aim, isOver) = (0, nil, true) }
 
     /// Whether the finger has been gone for so long that nobody would know any more what moved the video.
     public func isTooLate(at time: Double) -> Bool { liftedAt.map { time - $0 > ScrubSlide.patience } ?? false }
 
-    /// What to do now. After `step`, say `stepped` once the steps have gone out, and after `read`, `said`.
+    /// What to do now. After `step`, say `stepped` once the steps have gone out, and after `read`, `said`. After
+    /// `over` nobody steps this slide any more, whatever ended it: what is still owed then is let go.
     public mutating func step(at time: Double) -> Step {
+        let step = next(at: time)
+        if step == .over { letGo() }
+        return step
+    }
+
+    private mutating func next(at time: Double) -> Step {
         if isLost || isDeaf || isWild { return .over }
         guard let found = books else { return isTooLate(at: time) ? .over : .wait(nil) }
         // A video that has played to its end is another one by now, or none.
@@ -361,10 +419,7 @@ public struct SteppedSlide {
         // Long after the finger has gone, nobody would know any more what moves the video. A step that waits for its
         // answer takes its time, and a run goes on for as long as it is far. What is left then is let go, and the
         // meter is not left pointing at it.
-        if let liftedAt, time - liftedAt > (isCareful ? ScrubSlide.patience : Self.runOn) {
-            (owed, aim) = (0, nil)
-            return .over
-        }
+        if let liftedAt, time - liftedAt > (isCareful ? ScrubSlide.patience : Self.runOn) { return .over }
         if isCareful {
             let wait = steppedAt + Self.pace - time
             if wait > 0 { return .wait(wait) }
@@ -404,7 +459,7 @@ public struct SteppedSlide {
         // Every step that was measured arrived, so each is taken to have until the bar says where the video is.
         _ = books?.move(by: Double(count) * unit, at: time)
         if isCareful {
-            probe = Probe(at: time, said: lastSaid, was: before, isBack: count < 0)
+            probe = Probe(at: time, said: lastSaid, isBack: count < 0)
             since?.steps += count
         } else {
             since = nil
@@ -413,6 +468,7 @@ public struct SteppedSlide {
         // asked for while they went out is still owed.
         owed -= settles ? -before : Double(count) * unit
         steppedAt = time
+        catchUp(at: time)
     }
 
     /// What the bar says now. nil if it is gone. One of another length is the bar of another video.
@@ -420,7 +476,9 @@ public struct SteppedSlide {
         readAt = time
         guard let books else { return }
         guard let bar, abs(bar.length - books.length) <= 1.5 else {
+            // No step goes to it any more, so nothing is owed to it, and the meter is left where the steps got to.
             isLost = true
+            letGo()
             return
         }
         defer { lastSaid = bar.position }
@@ -433,46 +491,77 @@ public struct SteppedSlide {
                 self.since = Since(place: bar.position, at: since.at)
                 self.books = Playhead(bar, earliest: 0, at: time)
                 chain = nil
-                if let aim { owed = aim - bar.position }
+                strayed(to: bar.position)
+                catchUp(at: time)
             }
             return
         }
         self.probe = nil
         (misses, missedElsewhere) = (0, false)
         let sure = Playhead(bar, earliest: 0, at: time)
-        var isMeasured = false
+        var isMeasured = false, isElsewhere = false
         if let since, since.steps != 0 {
             let went = bar.position - since.place, rest = time - since.at, steps = abs(since.steps)
-            // A video that is set to repeat begins again at its end. Where it is earlier than it was, and may have
-            // come to its end since by playing or by these steps, where it is now says nothing about them. The bar
-            // counts in whole seconds, so the video may have been most of a second further on than it said.
-            let beganAgain = went < 0 && since.place + 1 + Self.fastest * rest + Self.wild * Double(max(0, since.steps)) >= books.length
+            // A video that is set to repeat begins again at its end. Where it is earlier than it was, may have come
+            // to its end since by playing or by these steps, and stands no further from its start than it can
+            // have got from there since, where it is now says nothing about them. The bar counts in whole seconds,
+            // so the video may have been most of a second further on than it said.
+            let reach = Self.fastest * rest + Self.wild * Double(max(0, since.steps))
+            let beganAgain = went < 0 && since.place + 1 + reach >= books.length && bar.position <= reach
             if beganAgain {
-                // Nothing to judge it by, and nothing to learn from.
+                // No throw is told by it, and nothing is learnt from it. Whether it is past the place is told
+                // below like any other answer: a step back after a long rest looks like this too.
             } else if abs(went) - Self.fastest * rest > Self.wild * Double(steps) {
                 // However long the steps were apart: no video gets this far by itself in that time.
                 isWild = true
+            } else if since.steps > 0 ? went < 0 : went > Self.fastest * rest + Self.told {
+                // The other way than the steps went, and after steps back further on than a video plays in that
+                // time. That is not the steps' doing: a page that puts the video back, a click as a step went out.
+                // Something else has moved the video, as where the bar says so before a step. Nothing is learnt
+                // from it.
+                isElsewhere = true
             } else if steps == 1, rest <= Self.brief {
                 // Only a step that the bar answered by itself is measured: what it says after two may be the late
                 // answer to the first of them. Over a rest nobody knows how far the video played by itself. And a
-                // step that ends at the start of the video, or at its end, may have been cut short there.
-                let isBack = since.steps < 0
-                if !(isBack ? bar.position < 1 : bar.position > books.length - 1) {
-                    learn(abs(went - (books.isPlaying ? rest : 0)), back: isBack, played: books.isPlaying ? rest : 0)
+                // step that ends at the start of the video, or at its end, may have been cut short there. And a
+                // step back that is answered from further on has shown nothing, though a video can have played
+                // that far: only the way the step went is a step's doing.
+                let isBack = since.steps < 0, played = books.isPlaying ? rest : 0, led = (isBack ? -1 : 1) * (went - played)
+                if led > 0, !(isBack ? bar.position < 1 : bar.position > books.length - 1) {
+                    learn(led, back: isBack, played: played)
                     isMeasured = true
                 }
             }
             // Where the finger points to a place, a step may take the video past it: it goes as far as it goes, and
-            // that may be further than it is taken to. Back is where the video was before. So it is taken back if
-            // that was nearer, and left where it is if not. After more steps than one, back by what is owed is
-            // somewhere in between, and that is tried. At the third time past, the video is left where it is
-            // whatever: the steps do not get it nearer, and under a finger that rests it is not sent to and fro.
-            // Where the video was before the step is what the bar said just before it: a video that plays has
-            // moved on since the bar last answered one. Or it is where the video was taken to have played to, if
-            // that is further on: a bar may say nothing new while its video plays.
-            if let aim, !beganAgain, (aim - since.place) * (aim - bar.position) < 0 {
+            // that may be further than it is taken to. Past the place is past it the way the steps went, wherever
+            // the bar last said the video was: after a rest that is old. Back is where the video was before. So it
+            // is taken back if that was nearer, and left where it is if not. After more steps than one, back by
+            // what is owed is somewhere in between, and that is tried. At the third time past, the video is left
+            // where it is whatever: the steps do not get it nearer, and under a finger that rests it is not sent
+            // to and fro more often than that.
+            // Where the video was before the step: one step before where it is now, once it is known how far a
+            // step goes. Until then it is what the bar said just before the step, where the bar can be taken at its
+            // word: the video does not play, or the bar had answered a step a moment before this one went out,
+            // and one step can have led from what it said to what it says now. A bar that says a place from which
+            // no step leads here was behind its video. One that has said nothing for longer, over a video that
+            // plays, may be behind its video or beside one that stands still, and so may one that has said
+            // something new since: nobody can tell which. And a video that nothing says is playing may play all
+            // the same: where it can have played to its end and on to where it is now since its bar last
+            // answered, it may have begun again unseen, and its bar's word is as old. There the video was one
+            // step before where it is now, as far as a step is taken to go.
+            // ponytail: within `brief` a clip that began again is taken to have come from near its end, and can be
+            // left a step from the place. A bound on `reached` there, of three steps and `told`, mended that in
+            // part in a review's port of these rules, with steps of up to 15 s, and cost steps of 20 s. No page
+            // was measured for it, so it is not taken.
+            let way = Double(since.steps.signum()), past = way * (bar.position - (aim ?? bar.position))
+            if past > 0, let aim {
                 crossings += 1
-                isHeld = crossings >= 3 || steps == 1 && abs(aim - max(probe.said, probe.was)) >= abs(aim - bar.position)
+                let reached = way * (bar.position - probe.said)
+                let mayHaveBegunAgain = beganAgain && books.length - since.place + bar.position <= reach + 1
+                let isAtItsWord = stride == nil && reached > 0 && reached <= Self.fastest * Self.nominal + Self.told
+                    && (!books.isPlaying && !mayHaveBegunAgain || steppedAt - since.at <= Self.brief)
+                let before = isAtItsWord ? probe.said : bar.position - way * (stride ?? Self.nominal)
+                isHeld = crossings >= 3 || steps == 1 && abs(aim - before) >= past
             }
         }
         // Steps are measured together only in a row: each from where the one before it ended.
@@ -487,6 +576,10 @@ public struct SteppedSlide {
         }
         self.books = sure
         isSure = true
+        if isElsewhere { strayed(to: bar.position) }
+        // No step goes to a bar that threw the video, so nothing is owed to it either.
+        if isWild { letGo() }
+        catchUp(at: time)
     }
 
     /// How far one step goes, where so many of them took the video so many seconds: the mean, as a multiple of
@@ -539,6 +632,12 @@ public struct SteppedSlide {
         case .relative:
             let wanted = owed + move.mm * ScrubFeel.secondsPerMM(at: move.speed, length: books.length, edgeMM: edgeMM) * sensitivity
             // Until the page has said where the video is, nobody knows how far it is to either end.
+            // ponytail: what is owed already is cut by the room that is left, so with less than a step still owed
+            // in the last seconds of a video a finger that turns back is taken to push against the end. Keeping
+            // what is owed from being cut here mended that and broke the pages on which more stays owed than
+            // the finger is to get: one whose step is longer than 5 s, and any after a click on it has moved the
+            // video. Cut it at every answer of the bar as well if that tick turns out to matter: a review's
+            // port of these rules did, and no look followed it.
             let place = books.place(at: time)
             owed = isSure ? wanted.clamped(to: min(0, -place)...max(0, books.latest - place)) : wanted
             overshoot = owed == wanted ? 0 : (overshoot + move.mm / edgeMM).clamped(to: -0.3...0.3)
@@ -548,7 +647,7 @@ public struct SteppedSlide {
             let aim = (move.position * books.length).clamped(to: 0...books.latest)
             (self.aim, owed) = (aim, aim - books.place(at: time))
             // It points somewhere else now, and the video goes there from whichever side.
-            (overshoot, crossings, isHeld) = (0, 0, false)
+            (overshoot, crossings, isHeld, strays) = (0, 0, false, 0)
         }
     }
 }
@@ -564,7 +663,7 @@ public struct BarMemory: Sendable {
     /// after which it gets another try.
     static let deafBars = 2, retry = 600.0
     private var useless: [(process: Int32, length: Double)] = []
-    /// The bars whose page was too slow at the last slide over their video.
+    /// The bars whose page was too slow for a slide over their video, and has kept up with none since.
     private var slow: [(process: Int32, length: Double)] = []
     /// By process: how many of its bars never answered, and when the last one did not. None once one has answered.
     private var silent: [Int32: (bars: Int, since: Double)] = [:]

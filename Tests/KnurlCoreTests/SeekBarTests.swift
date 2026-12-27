@@ -1897,7 +1897,7 @@ private func bar(_ position: Double, of length: Double = 634) -> PlayerReading? 
     }
 
     /// Under a finger that rests, a video that plays has moved on since its bar last answered a step. Whether the
-    /// next step left it further from the place the finger points at is told from where the bar said it was just
+    /// next step left it further from the place the finger points at is told from where the video was just
     /// before that step, and not from where it was when the bar last answered one, nor from where it would have
     /// played to at the usual speed.
     @Test func whetherAStepLeftTheVideoFurtherIsToldFromWhereItWasJustBefore() throws {
@@ -1930,8 +1930,8 @@ private func bar(_ position: Double, of length: Double = 634) -> PlayerReading? 
         #expect(slide.playhead(at: 5.6875)?.place(at: 5.6875) == 120)
     }
 
-    /// A bar may say nothing new while its video plays, as the one on YouTube's page does. Where the video was
-    /// just before a step is then where it had played to since the bar last answered one.
+    /// A bar may say nothing new while its video plays, as the one on YouTube's page does. It is behind its video
+    /// then, and where the video was just before a step is one step from where it is after it.
     @Test func aBarThatSaysNothingNewIsTakenToHavePlayedOn() throws {
         func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
         var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
@@ -1959,6 +1959,1288 @@ private func bar(_ position: Double, of length: Double = 634) -> PlayerReading? 
         slide.said(playing(115), at: 5.6875)
         #expect(slide.step(at: 5.75) == .wait(nil))
         #expect(slide.playhead(at: 5.6875)?.place(at: 5.6875) == 115)
+    }
+
+    /// A minute under a finger that rested, and the video has played on. The finger then points at a place well
+    /// before it. A step back that leaves the video still after that place has not taken it past the place,
+    /// whatever its bar said a minute ago, and the steps go on. So they do where the bar has said nothing new in
+    /// all that time.
+    @Test func aStepThatLeavesTheVideoShortOfThePlaceHasNotTakenItPast() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        for says in [165.0, 105.0] {
+            var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+            slide.found(try #require(playing(100)), at: 0)
+            _ = slide.moved(by: 0.01, to: 107 / 634, at: 0.25)
+            #expect(slide.step(at: 0.25) == .read)
+            slide.said(playing(100), at: 0.25)
+            #expect(slide.step(at: 0.25) == .step(1))
+            slide.stepped(1, at: 0.3125)
+            slide.said(playing(105), at: 0.375)
+            #expect(slide.step(at: 0.5) == .wait(nil))
+            // A minute on it has played to 165 s. The finger moves a little and points at 113 s.
+            _ = slide.moved(by: 0.01, to: 113 / 634, at: 60.375)
+            #expect(slide.step(at: 60.375) == .read)
+            slide.said(playing(says), at: 60.375)
+            #expect(slide.step(at: 60.375) == .step(-1))
+            slide.stepped(-1, at: 60.4375)
+            // The step takes it to 160 s. That is 47 s short of the place still, and the next step goes out.
+            slide.said(playing(160), at: 60.5)
+            #expect(slide.step(at: 60.5625) == .read, "the bar said \(says)")
+            slide.said(playing(160), at: 60.5625)
+            #expect(slide.step(at: 60.5625) == .step(-1), "the bar said \(says)")
+        }
+    }
+
+    /// Something else moved the video while the finger rested, and not so far that anybody here could tell it from
+    /// playing. So the first step goes the wrong way. It leaves the video further from the place than it was, and
+    /// from there the video is stepped to the place.
+    @Test func aStepThatWentTheWrongWayIsPutRight() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 107 / 634, at: 0.25)
+        #expect(slide.step(at: 0.25) == .read)
+        slide.said(playing(100), at: 0.25)
+        #expect(slide.step(at: 0.25) == .step(1))
+        slide.stepped(1, at: 0.3125)
+        slide.said(playing(105), at: 0.375)
+        #expect(slide.step(at: 0.5) == .wait(nil))
+        // A minute on, a click on the page has put the video at 50 s. By the books it has played to 165 s, and
+        // the finger points at 104 s: the first step goes back.
+        _ = slide.moved(by: 0.01, to: 104 / 634, at: 60.375)
+        #expect(slide.step(at: 60.375) == .read)
+        slide.said(playing(50), at: 60.375)
+        #expect(slide.step(at: 60.375) == .step(-1))
+        slide.stepped(-1, at: 60.4375)
+        // To 45 s, which is 59 s before the place. From there it goes forward.
+        slide.said(playing(45), at: 60.5)
+        #expect(slide.step(at: 60.5625) == .read)
+        slide.said(playing(45), at: 60.5625)
+        #expect(slide.step(at: 60.5625) == .step(1))
+    }
+
+    /// A video may stand still though its page says that it plays: it is loading. Its bar says nothing new then,
+    /// as a bar does that is behind its video, and nobody can tell the two apart until a step has gone out. Where
+    /// the video was before that step is then one step from where it is after it.
+    @Test func aVideoThatStandsStillThoughItIsSaidToPlayIsLeftAtTheNearerPlace() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 107 / 634, at: 0.25)
+        #expect(slide.step(at: 0.25) == .read)
+        slide.said(playing(100), at: 0.25)
+        #expect(slide.step(at: 0.25) == .step(1))
+        slide.stepped(1, at: 0.3125)
+        slide.said(playing(105), at: 0.375)
+        #expect(slide.step(at: 0.5) == .wait(nil))
+        // Four seconds on the video still stands at 105 s, and the finger points at 104 s. By the books the video
+        // has played to 109 s, so a step back goes out.
+        _ = slide.moved(by: 0.01, to: 104 / 634, at: 4.375)
+        #expect(slide.step(at: 4.375) == .read)
+        slide.said(playing(105), at: 4.375)
+        #expect(slide.step(at: 4.375) == .step(-1))
+        slide.stepped(-1, at: 4.4375)
+        // It takes the video to 100 s: 4 s before the place, from 1 s after it. So forward it goes again.
+        slide.said(playing(100), at: 4.5)
+        #expect(slide.step(at: 4.5625) == .read)
+        slide.said(playing(100), at: 4.5625)
+        #expect(slide.step(at: 4.5625) == .step(1))
+        slide.stepped(1, at: 4.625)
+        slide.said(playing(105), at: 4.6875)
+        // And there it is left.
+        #expect(slide.step(at: 4.75) == .wait(nil))
+        #expect(slide.playhead(at: 4.6875)?.place(at: 4.6875) == 105)
+    }
+
+    /// A step back from the last seconds of a video is a step back like any other where the video stands near
+    /// its end after it: it has not begun again, which would leave it at its start. So the step counts as a time
+    /// past the place that the finger points at.
+    @Test func aStepBackFromTheLastSecondsOfAVideoIsCounted() throws {
+        // Steps of 10 s, taken to go 5. From 623 s of 634 the finger points at 626 s: one step takes the video to
+        // 633 s and one back to 623 s, where it was nearer. There it is left.
+        let outcome = try rests(at: 626, from: 623, over: [633, 623, 633, 623, 633, 623, 633, 623])
+        #expect(outcome.sent == [1, -1])
+        #expect(outcome.slide.playhead(at: outcome.time)?.place(at: outcome.time) == 623)
+    }
+
+    /// A page may make its bar anew at every step. Found again while the step is still being read back, the bar
+    /// stands where that step took the video, and how far that is nobody knows yet: up to four times as far as a
+    /// step is taken to go, which is a step of a video that plays at four times the speed. It is the same bar, and
+    /// what it says answers the step.
+    @Test func aBarThatIsFoundAgainWhereAStepTookItIsTheSameBar() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(300)), at: 0)
+        // The finger points at 304 s. A step goes 10 s on this page, and is taken to go 5.
+        _ = slide.moved(by: 0.01, to: 304 / 634, at: 0.01)
+        slide.said(bar(300), at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        var further = slide, behind = slide
+        #expect(!slide.turned(to: try #require(bar(310)), at: 0.03))
+        slide.said(bar(310), at: 0.04)
+        #expect(slide.playhead(at: 0.04)?.place(at: 0.04) == 305)
+        // And the step back, which that one owes: 6 s past the place.
+        #expect(slide.step(at: 0.115) == .read)
+        slide.said(bar(310), at: 0.115)
+        #expect(slide.step(at: 0.115) == .step(-1))
+        slide.stepped(-1, at: 0.12)
+        #expect(!slide.turned(to: try #require(bar(300)), at: 0.13))
+        slide.said(bar(300), at: 0.14)
+        // That is 4 s before the place, which is nearer, and there the video is left.
+        #expect(slide.step(at: 0.25) == .wait(nil))
+        #expect(slide.playhead(at: 0.25)?.place(at: 0.25) == 300)
+        // Further than a step goes at four times the speed it is another bar, and so it is on the other side of
+        // where the bar stood, where that step did not go.
+        #expect(further.turned(to: try #require(bar(322)), at: 0.03))
+        #expect(behind.turned(to: try #require(bar(298)), at: 0.03))
+    }
+
+    /// A page may take the video back after every step: a player that lets nobody skip ahead. Under a finger that
+    /// points at a place and rests, such a page is not stepped for ever. What else moves the video is followed
+    /// three times, and after that the video is left where it is until the finger moves.
+    @Test func aPageThatTakesTheVideoBackAfterEveryStepIsNotSteppedForEver() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 200 / 634, at: 0.01)
+        var time = 0.01
+        func steps() -> Int {
+            var sent = 0
+            let from = time
+            while time < from + 30 {
+                switch slide.step(at: time) {
+                case .read: time += 0.001; slide.said(bar(100), at: time)
+                case let .step(count):
+                    sent += abs(count)
+                    time += 0.005; slide.stepped(count, at: time)
+                    // The step is answered, and by the next question the video is back where it was.
+                    time += 0.03; slide.said(bar(100 + Double(count) * 5), at: time)
+                case let .wait(seconds?): time += seconds
+                case .wait(nil), .over: return sent
+                }
+            }
+            return .max
+        }
+        #expect(steps() == 4)
+        // The finger moves on, and the page gets as many again.
+        _ = slide.moved(by: 0.01, to: 210 / 634, at: time)
+        #expect(steps() == 4)
+    }
+
+    /// A bar that is gone takes no more steps, and neither does one that threw the video. What the finger still
+    /// asked for goes with it: the meter is left where the steps got to, and not at a place that nothing takes the
+    /// video to any more.
+    @Test func whatIsOwedToABarThatIsGoneIsLetGo() throws {
+        for mode in [SlideMode.relative, .absolute] {
+            var slide = SteppedSlide(edgeMM: 100, mode: mode, sensitivity: 1, at: 0)
+            slide.found(try #require(bar(100)), at: 0)
+            _ = slide.moved(by: 0.6, to: 0.9, at: 0.01)
+            slide.said(bar(100), at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(1))
+            slide.stepped(1, at: 0.015)
+            slide.said(bar(105), at: 0.065)
+            // The meter is ahead of the video by what the finger has asked for.
+            #expect((slide.playhead(at: 0.065)?.place(at: 0.065) ?? 0) >= 115, "\(mode)")
+            var gone = slide, other = slide, wild = slide
+            gone.said(nil, at: 0.125)
+            #expect(gone.isLost)
+            #expect(gone.playhead(at: 0.125)?.place(at: 0.125) == 105, "\(mode)")
+            other.said(bar(105, of: 900), at: 0.125)
+            #expect(other.isLost)
+            #expect(other.playhead(at: 0.125)?.place(at: 0.125) == 105, "\(mode)")
+            wild.said(bar(105), at: 0.125)
+            #expect(wild.step(at: 0.125) == .step(1), "\(mode)")
+            wild.stepped(1, at: 0.13)
+            wild.said(bar(400), at: 0.18)
+            #expect(wild.isWild)
+            #expect(wild.playhead(at: 0.18)?.place(at: 0.18) == 400, "\(mode)")
+        }
+    }
+
+    /// A step back that ends at the start of a video is a step back like any other where the video was nowhere
+    /// near its end before: it cannot have begun again. So the step counts as a time past the place that the
+    /// finger points at.
+    @Test func aStepBackToTheStartOfAVideoIsCounted() throws {
+        // Steps of 10 s, taken to go 5. From 6 s the finger points at 3 s: one step back takes the video to its
+        // start, one forward to 10 s, and one back to its start again, where it is nearer than it was at 10 s.
+        // There it is left.
+        let outcome = try rests(at: 3, from: 6, over: [0, 10, 0, 10, 0, 10, 0, 10])
+        #expect(outcome.sent == [-1, 1, -1])
+        #expect(outcome.slide.playhead(at: outcome.time)?.place(at: outcome.time) == 0)
+    }
+
+    /// A video that does not play stands where its bar says, however long ago the bar said it. So after a rest
+    /// its bar is taken at its word for where the video was before a step, and a step that leaves the video
+    /// nearer the place than that is the last one.
+    @Test func theBarOfAVideoThatDoesNotPlayIsTakenAtItsWordAfterARest() throws {
+        // Steps of 10 s, taken to go 5. The first one takes the video to 90 s, 2 s before the place.
+        var (sent, slide, time) = try rests(at: 92, from: 100, over: [90, nil])
+        #expect(sent == [-1])
+        // Two seconds on the finger points at 96 s. One step takes the video to 100 s: 4 s past the place, from
+        // 6 s before it. There it is left.
+        time += 2
+        _ = slide.moved(by: 0.01, to: 96 / 634, at: time)
+        sent = steps(of: &slide, from: 90, at: &time, over: [100, 90, 100, 90])
+        #expect(sent == [1])
+        #expect(slide.playhead(at: time)?.place(at: time) == 100)
+    }
+
+    /// A bar that follows its video says something new by itself over a rest. It may have stood since, as a bar
+    /// does that its page puts away, so it is not taken at its word for that: the video was one step before where
+    /// it is now, as far as a step is taken to go. Where a step goes further than that, it costs two steps, and
+    /// the video is left at the nearer place all the same.
+    @Test func aBarThatHasSaidSomethingNewByItselfMayHaveStoodSince() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        // Steps of 10 s, taken to go 5. The first one takes the video to 110 s, 2 s before the place.
+        _ = slide.moved(by: 0.01, to: 112 / 634, at: 0.25)
+        #expect(slide.step(at: 0.25) == .read)
+        slide.said(playing(100), at: 0.25)
+        #expect(slide.step(at: 0.25) == .step(1))
+        slide.stepped(1, at: 0.3125)
+        slide.said(playing(110), at: 0.375)
+        #expect(slide.step(at: 0.5) == .wait(nil))
+        // Two seconds on the video has played to 112 s, and its bar says so. The finger points at 118 s.
+        _ = slide.moved(by: 0.01, to: 118 / 634, at: 2.375)
+        #expect(slide.step(at: 2.375) == .read)
+        slide.said(playing(112), at: 2.375)
+        #expect(slide.step(at: 2.375) == .step(1))
+        slide.stepped(1, at: 2.4375)
+        // The step takes it to 122 s: 4 s past the place, from 6 s before it. A step is taken to go 5 s, so the
+        // video is taken to have been 1 s before the place, and back it goes.
+        slide.said(playing(122), at: 2.5)
+        #expect(slide.step(at: 2.5625) == .read)
+        slide.said(playing(122), at: 2.5625)
+        #expect(slide.step(at: 2.5625) == .step(-1))
+        slide.stepped(-1, at: 2.625)
+        // To 112 s: 6 s before the place, from 122 s, which the bar said a moment ago. So forward it goes again.
+        slide.said(playing(112), at: 2.6875)
+        #expect(slide.step(at: 2.75) == .read)
+        slide.said(playing(112), at: 2.75)
+        #expect(slide.step(at: 2.75) == .step(1))
+        slide.stepped(1, at: 2.8125)
+        // The third time past the place, and there the video is left: at the nearer of the two.
+        slide.said(playing(122), at: 2.875)
+        #expect(slide.step(at: 2.9375) == .wait(nil))
+        #expect(slide.playhead(at: 2.875)?.place(at: 2.875) == 122)
+    }
+
+    /// Once it is known how far a step goes, the video was one step before where it is now, and that is how far.
+    /// A video that plays at half the speed is stepped by 2.5 s.
+    @Test func oneStepBackIsAsFarAsAStepIsKnownToGo() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 108 / 634, at: 0.01)
+        var time = 0.01, shows = 100.0
+        // The steps that go out over a bar that says after each one what `says` holds for it, and nothing new
+        // in between.
+        func steps(over says: [Double]) -> [Int] {
+            var sent: [Int] = []
+            for answer in says {
+                var next = slide.step(at: time)
+                if case let .wait(seconds?) = next { time += seconds; next = slide.step(at: time) }
+                if next == .read { slide.said(playing(shows), at: time); next = slide.step(at: time) }
+                guard case let .step(count) = next else { break }
+                sent.append(count)
+                time += 0.005; slide.stepped(count, at: time)
+                shows = answer
+                time += 0.05; slide.said(playing(shows), at: time)
+                time += 0.06
+            }
+            return sent
+        }
+        // Three steps to 107.5 s, and the last two say how far one goes.
+        #expect(steps(over: [102.5, 105, 107.5, 0]) == [1, 1, 1])
+        #expect(slide.stride == 2.5)
+        // Ten seconds on the video has played to 112.5 s, and its bar has said nothing new. By the books it has
+        // played to 117.5 s, so with the finger at 112 s a step back goes out. It takes the video to 110 s: 2 s
+        // past the place, from half a second after it. So the video is stepped forward again.
+        time += 10
+        _ = slide.moved(by: 0.01, to: 112 / 634, at: time)
+        #expect(steps(over: [110, 112.5, 0]) == [-1, 1])
+    }
+
+    /// Once it is known how far a step goes, a bar that is found again while a step is read back is the same bar
+    /// only where that step took the video. One that stands further on is another.
+    @Test func onceItIsKnownHowFarAStepGoesABarFoundFurtherOnIsAnother() throws {
+        // Three steps of 5 s, and the last two say how far one goes.
+        var (sent, slide, time) = try rests(at: 114, from: 100, over: [105, 110, 115, nil])
+        #expect(sent == [1, 1, 1])
+        #expect(slide.stride == 5)
+        // A second on the finger points at 121 s, and a step goes out that is read back.
+        time += 1
+        _ = slide.moved(by: 0.01, to: 121 / 634, at: time)
+        #expect(slide.step(at: time) == .read)
+        slide.said(bar(115), at: time)
+        #expect(slide.step(at: time) == .step(1))
+        slide.stepped(1, at: time + 0.005)
+        var same = slide
+        #expect(!same.turned(to: try #require(bar(120)), at: time + 0.03))
+        #expect(slide.turned(to: try #require(bar(127)), at: time + 0.03))
+    }
+
+    /// A page may show another bar of a video as long after every step: two tabs with the same video that are
+    /// turned to and fro. Each bar that is taken up is something else that has moved the video, and under a finger
+    /// that points at a place and rests those are followed three times and no more.
+    @Test func aBarThatIsTakenUpAfterEveryStepIsNotSteppedForEver() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 200 / 634, at: 0.01)
+        var time = 0.01, sent = 0, stands = 100.0
+        steps: while sent < 50 {
+            switch slide.step(at: time) {
+            case .read: time += 0.001; slide.said(bar(stands), at: time)
+            case let .step(count):
+                sent += abs(count)
+                time += 0.005; slide.stepped(count, at: time)
+                // Before the step is answered the page shows the other bar, far from this one.
+                stands = stands == 100 ? 60 : 100
+                time += 0.03
+                #expect(slide.turned(to: try #require(bar(stands)), at: time))
+            case let .wait(seconds?): time += seconds
+            case .wait(nil), .over: break steps
+            }
+        }
+        #expect(sent == 4)
+    }
+
+    /// A page may keep its bar up to date for a few seconds after a step and let it stand from then on. What such
+    /// a bar says after a long rest is new and old at once. Where one step cannot have led from what it said
+    /// before a step to what it says after it, the bar was behind its video, and the video was one step before
+    /// where it is now.
+    @Test func aBarThatWentWithItsVideoForAWhileIsNotTakenAtItsWordAfterALongRest() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        // A video at twice the speed, so a step goes 10 s, which nobody knows yet. The first takes it to 110 s.
+        _ = slide.moved(by: 0.01, to: 112 / 634, at: 0.25)
+        #expect(slide.step(at: 0.25) == .read)
+        slide.said(playing(100), at: 0.25)
+        #expect(slide.step(at: 0.25) == .step(1))
+        slide.stepped(1, at: 0.3125)
+        slide.said(playing(110), at: 0.375)
+        #expect(slide.step(at: 0.5) == .wait(nil))
+        // A minute on it has played to 230 s. Its bar went with it for three seconds and says 116 s. The finger
+        // points at 205 s, and by the books the video is at 170 s: a step forward goes out.
+        _ = slide.moved(by: 0.01, to: 205 / 634, at: 60.375)
+        #expect(slide.step(at: 60.375) == .read)
+        slide.said(playing(116), at: 60.375)
+        #expect(slide.step(at: 60.375) == .step(1))
+        slide.stepped(1, at: 60.4375)
+        // It takes the video to 240 s: 35 s past the place, and further from it than it was. Back it goes.
+        slide.said(playing(240), at: 60.5)
+        #expect(slide.step(at: 60.5625) == .read)
+        slide.said(playing(240), at: 60.5625)
+        #expect(slide.step(at: 60.5625) == .step(-1))
+    }
+
+    /// Once it is known how far a step goes, the bar is not asked where the video was before a step: it was one
+    /// step before where it is now. A bar that stood further back than that was behind its video.
+    @Test func aBarThatStoodFurtherBackThanAStepGoesWasBehindItsVideo() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        // Three steps of 10 s to 130 s, and the last two say how far one goes.
+        _ = slide.moved(by: 0.01, to: 130 / 634, at: 0.25)
+        var time = 0.25
+        for (was, shows) in [(100.0, 110.0), (110, 120), (120, 130)] {
+            #expect(slide.step(at: time) == .read)
+            slide.said(playing(was), at: time)
+            #expect(slide.step(at: time) == .step(1))
+            slide.stepped(1, at: time + 0.0625)
+            slide.said(playing(shows), at: time + 0.125)
+            time += 0.1875
+        }
+        #expect(slide.stride == 10)
+        #expect(slide.step(at: time) == .wait(nil))
+        // A minute on the video has played to 250 s, and its bar, which went with it for three seconds, says
+        // 136 s. The finger points at 225 s, and by the books the video is at 190 s: a step forward goes out.
+        _ = slide.moved(by: 0.01, to: 225 / 634, at: 60.75)
+        #expect(slide.step(at: 60.75) == .read)
+        slide.said(playing(136), at: 60.75)
+        #expect(slide.step(at: 60.75) == .step(1))
+        slide.stepped(1, at: 60.8125)
+        // It takes the video to 260 s: 35 s past the place, from 25 s past it. Back it goes, by what is owed.
+        slide.said(playing(260), at: 60.875)
+        #expect(slide.step(at: 60.9375) == .step(-3))
+    }
+
+    /// A video that plays may be taken to be paused: nothing says that it plays. Its bar is then behind it like
+    /// any bar that says nothing new, and after a long rest one step cannot have led from what the bar said to
+    /// where the video is. The bar is not taken at its word there either.
+    @Test func aVideoThatPlaysThoughNothingSaysSoIsNotLeftFarPastThePlace() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 107 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(bar(105), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        // A minute on it has played to 165 s, and its bar still says 105 s. The finger points at 140 s.
+        _ = slide.moved(by: 0.01, to: 140 / 634, at: 60.2)
+        #expect(slide.step(at: 60.2) == .read)
+        slide.said(bar(105), at: 60.2)
+        #expect(slide.step(at: 60.2) == .step(1))
+        slide.stepped(1, at: 60.205)
+        // The step takes it to 170 s: 30 s past the place, from 25 s past it. Back it goes.
+        slide.said(bar(170), at: 60.255)
+        #expect(slide.step(at: 60.32) == .read)
+        slide.said(bar(170), at: 60.32)
+        #expect(slide.step(at: 60.32) == .step(-1))
+    }
+
+    /// A page may put the video back while the next step is still being read back, so that the bar's answer to
+    /// that step goes the other way than the step did. That is something else that has moved the video, as where
+    /// the bar says so before a step: it is followed three times, and after that the video is left where it is
+    /// until the finger moves.
+    @Test func aPageThatPutsTheVideoBackAsAStepIsReadBackIsNotSteppedForEver() throws {
+        // The first step is answered, the second finds the video put back, and the third gets no answer.
+        var outcome = try rests(at: 200, from: 100, over: Array(repeating: [105, 100, nil], count: 40).flatMap { $0 })
+        #expect(outcome.sent == Array(repeating: 1, count: 11))
+        // Two steps are answered, the third finds the video put back, and the fourth gets no answer.
+        outcome = try rests(at: 200, from: 100, over: Array(repeating: [105, 110, 100, nil], count: 40).flatMap { $0 })
+        #expect(outcome.sent == Array(repeating: 1, count: 15))
+        // And the other way: the finger points to a place before the video, and the page puts the video forward
+        // again, further than it plays in that time.
+        outcome = try rests(at: 20, from: 100, over: Array(repeating: [95, 100, nil], count: 40).flatMap { $0 })
+        #expect(outcome.sent == Array(repeating: -1, count: 11))
+    }
+
+    /// An answer that went the other way than its step says nothing of how far a step goes.
+    @Test func nothingIsLearntFromAnAnswerThatWentAgainstItsStep() throws {
+        // The second step is answered from where the page put the video back to, 5 s before. With the third that
+        // would make two steps of 5 s in a row, and only one of them was a step.
+        let outcome = try rests(at: 200, from: 100, over: [105, 100, 105])
+        #expect(outcome.sent == [1, 1, 1])
+        #expect(outcome.slide.stride == nil)
+    }
+
+    /// A step back may leave the video further on than its bar said before the step. No step back leads there, so
+    /// the bar was behind its video, and it is not taken at its word though nothing says that the video plays.
+    @Test func aBarThatAStepBackLeavesBehindWasBehindItsVideo() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 107 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(bar(105), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        // Half a minute on, a click on the page has put the video at 60 s and it has played to 80 s. Its bar says
+        // 63 s. The finger points at 100 s, and by the books the video stands at 105 s: a step back goes out.
+        _ = slide.moved(by: 0.01, to: 100 / 634, at: 30.2)
+        #expect(slide.step(at: 30.2) == .read)
+        slide.said(bar(63), at: 30.2)
+        #expect(slide.step(at: 30.2) == .step(-1))
+        slide.stepped(-1, at: 30.205)
+        // It takes the video to 75 s: 25 s before the place, and from there it goes forward.
+        slide.said(bar(75), at: 30.255)
+        #expect(slide.step(at: 30.32) == .read)
+        slide.said(bar(75), at: 30.32)
+        #expect(slide.step(at: 30.32) == .step(1))
+    }
+
+    /// Once it is known how far a step goes, nobody needs the bar's word for where the video was: one step before
+    /// where it is now. So a bar that was behind its video does no harm, though nothing says that the video plays.
+    @Test func onceItIsKnownHowFarAStepGoesTheBarIsNotAskedWhereTheVideoWas() throws {
+        // Three steps of 5 s, and the last two say how far one goes.
+        var (sent, slide, time) = try rests(at: 114, from: 100, over: [105, 110, 115, nil])
+        #expect(sent == [1, 1, 1])
+        #expect(slide.stride == 5)
+        // Ten seconds on the video has played to 125 s, and its bar still says 115 s. The finger points at 124 s.
+        // One step takes the video to 130 s: 6 s past the place, from 1 s past it. So back it goes.
+        time += 10
+        _ = slide.moved(by: 0.01, to: 124 / 634, at: time)
+        sent = steps(of: &slide, from: 115, at: &time, over: [130, 125])
+        #expect(sent == [1, -1])
+    }
+
+    /// A finger that moves on over a bar that is gone, or over one that threw the video, asks for nothing more.
+    /// No step goes to that bar, and the meter stays where the steps got to.
+    @Test func aFingerThatMovesOnOverABarThatIsGoneAsksForNothing() throws {
+        for mode in [SlideMode.relative, .absolute] {
+            var slide = SteppedSlide(edgeMM: 100, mode: mode, sensitivity: 1, at: 0)
+            slide.found(try #require(bar(100)), at: 0)
+            _ = slide.moved(by: 0.3, to: 0.5, at: 0.01)
+            slide.said(bar(100), at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(1))
+            slide.stepped(1, at: 0.015)
+            slide.said(bar(105), at: 0.065)
+            var gone = slide, wild = slide
+            gone.said(nil, at: 0.125)
+            _ = gone.moved(by: 0.3, to: 0.95, at: 0.2)
+            #expect(gone.playhead(at: 0.2)?.place(at: 0.2) == 105, "\(mode)")
+            wild.said(bar(105), at: 0.125)
+            #expect(wild.step(at: 0.125) == .step(1), "\(mode)")
+            wild.stepped(1, at: 0.13)
+            wild.said(bar(400), at: 0.18)
+            _ = wild.moved(by: 0.3, to: 0.95, at: 0.2)
+            #expect(wild.playhead(at: 0.2)?.place(at: 0.2) == 400, "\(mode)")
+        }
+    }
+
+    /// Once the stepping of a slide is over, a finger that moves on asks for nothing more: nobody is left to make
+    /// the steps that it would owe, and the meter is not to point where no step goes. That is so where what was
+    /// owed was let go, as when the bar takes no more steps or its app has gone behind another, and where a
+    /// video that plays has come to its end.
+    @Test func aFingerThatMovesOnOnceTheSteppingIsOverAsksForNothing() throws {
+        for mode in [SlideMode.relative, .absolute] {
+            var slide = SteppedSlide(edgeMM: 100, mode: mode, sensitivity: 1, at: 0)
+            slide.found(try #require(bar(100)), at: 0)
+            _ = slide.moved(by: 0.3, to: 0.5, at: 0.01)
+            slide.said(bar(100), at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(1))
+            slide.stepped(1, at: 0.015)
+            slide.said(bar(105), at: 0.065)
+            // The bar takes no more steps, and what is still owed is let go.
+            slide.letGo()
+            #expect(slide.playhead(at: 0.07)?.place(at: 0.07) == 105, "\(mode)")
+            _ = slide.moved(by: 0.3, to: 0.95, at: 0.2)
+            #expect(slide.playhead(at: 0.2)?.place(at: 0.2) == 105, "\(mode)")
+        }
+        // A video that plays comes to its end under a finger that rests, and the slide is over.
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        #expect(slide.step(at: 20) == .over)
+        let end = try #require(slide.playhead(at: 20)?.place(at: 20))
+        _ = slide.moved(by: -0.5, to: 0.3, at: 21)
+        #expect(slide.playhead(at: 21)?.place(at: 21) == end)
+    }
+
+    /// A finger may move in the moment before the stepping ends: as a video is about to come to its end. What it
+    /// asked for then is let go with everything else once the video has ended, and the meter is left where the
+    /// video is, not where no step will take it.
+    @Test func whatAFingerAskedForAsTheSteppingEndedIsLetGo() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        // The video ends 9 s after its bar said 625 s. The finger moves back a moment before that, and the slide
+        // is asked what to do a moment after it.
+        _ = slide.moved(by: -0.5, to: 0.3, at: 9)
+        #expect(slide.playhead(at: 9)?.place(at: 9) != 634)
+        #expect(slide.step(at: 9.1) == .over)
+        #expect(slide.playhead(at: 9.1)?.place(at: 9.1) == 634)
+    }
+
+    /// And one that moves once the video has ended, before the slide has been asked what to do, is shown nothing
+    /// new: the meter does not go, for a moment, where no step will take the video.
+    @Test func aFingerThatMovesOnceTheVideoHasEndedIsShownNothingNew() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        for mode in [SlideMode.absolute, .relative] {
+            var slide = SteppedSlide(edgeMM: 100, mode: mode, sensitivity: 1, at: 0)
+            slide.found(try #require(playing(620)), at: 0)
+            _ = slide.moved(by: 0.06, to: 627 / 634, at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(1))
+            slide.stepped(1, at: 0.015)
+            slide.said(playing(625), at: 0.065)
+            // Ten seconds on the video has ended, and nobody has asked the slide what to do since.
+            _ = slide.moved(by: -0.5, to: 0.3, at: 10)
+            #expect(slide.playhead(at: 10)?.place(at: 10) == 634, "\(mode)")
+            #expect(slide.step(at: 10) == .over)
+        }
+    }
+
+    /// Until its bar has answered a step, nobody knows where a video is: the bar may have been old when it was
+    /// found. So a video that would have ended by now if the bar had been right is still stepped, and a finger
+    /// that moves over it is heard.
+    @Test func aFingerIsHeardOverAVideoThatMayHaveEndedUntilItsBarHasAnsweredAStep() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(PlayerReading(position: 630, length: 634, isPlaying: true)), at: 0)
+        _ = slide.moved(by: -0.5, to: 0.3, at: 10)
+        #expect(slide.step(at: 10) == .read)
+        slide.said(PlayerReading(position: 630, length: 634, isPlaying: true), at: 10.01)
+        #expect(slide.step(at: 10.01) == .step(-1))
+    }
+
+    /// A step back is asked for a moment before a video that plays comes to its end, and goes out a moment after
+    /// it: the app is asked which page is in front in between, and that takes its time. The step takes the video
+    /// back from its end, so the slide goes on, and where the finger went in between is where the video goes.
+    @Test func aFingerThatMovesWhileAStepTakesTheVideoBackFromItsEndIsHeard() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        // The bar stands at 625 s while the video plays on. At 9 s it is a tenth of a second from its end.
+        _ = slide.moved(by: -0.05, to: 600 / 634, at: 9)
+        #expect(slide.step(at: 9) == .read)
+        slide.said(playing(625), at: 9)
+        #expect(slide.step(at: 9) == .step(-1))
+        // By where it is taken to be, the video has ended before that step goes out. The finger moves on to 300 s.
+        _ = slide.moved(by: -0.5, to: 300 / 634, at: 9.08)
+        // What the finger does now is kept until that step has gone out, and the meter stays where it was.
+        #expect(slide.playhead(at: 9.08)?.place(at: 9.08) == 599)
+        slide.stepped(-1, at: 9.095)
+        // It counts as soon as the step has gone out, whether the bar answers that step or not.
+        let atOnce = try #require(slide.playhead(at: 9.1)?.place(at: 9.1))
+        #expect(abs(atOnce - 300) < 5, "the meter at \(atOnce) s once the step has gone out")
+        slide.said(playing(629), at: 9.145)
+        let shown = try #require(slide.playhead(at: 9.145)?.place(at: 9.145))
+        #expect(abs(shown - 300) < 5, "the meter at \(shown) s")
+    }
+
+    /// The same where the finger counts: what it asks for while such a step is on its way is owed like the rest.
+    @Test func whatAFingerAsksForWhileAStepTakesTheVideoBackFromItsEndIsOwed() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        for move in 1...12 { _ = slide.moved(by: 0.01, to: 0.5, at: 0.05 * Double(move)) }
+        #expect(slide.step(at: 0.6) == .read)
+        slide.said(playing(620), at: 0.6)
+        #expect(slide.step(at: 0.6) == .step(1))
+        slide.stepped(1, at: 0.605)
+        slide.said(playing(625), at: 0.655)
+        #expect(slide.step(at: 0.8) == .wait(nil))
+        // Slowly back, as the video comes to within a twentieth of a second of its end: one step back is due.
+        for move in 0..<8 { _ = slide.moved(by: -0.01, to: 0.5, at: 9.25 + 0.05 * Double(move)) }
+        #expect(slide.step(at: 9.6) == .read)
+        slide.said(playing(625), at: 9.6)
+        #expect(slide.step(at: 9.6) == .step(-1))
+        // The video has ended by where it is taken to be, the step has not gone out yet, and the finger moves on.
+        for move in 0..<5 { _ = slide.moved(by: -0.02, to: 0.5, at: 9.66 + 0.01 * Double(move)) }
+        slide.stepped(-1, at: 9.71)
+        slide.said(playing(629), at: 9.76)
+        // More is owed than that one step took: the bar is asked where the video is, for the next one.
+        #expect(slide.step(at: 9.9) == .read)
+    }
+
+    /// And a finger that turns and pushes on while such a step is on its way has asked for no more than there is
+    /// room for from where that step leaves the video. It is not counted against the end that the step takes the
+    /// video back from.
+    @Test func whatAFingerAsksForAsAStepTakesTheVideoBackFromItsEndIsCountedFromWhereThatStepLeavesIt() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        for move in 1...12 { _ = slide.moved(by: 0.01, to: 0.5, at: 0.05 * Double(move)) }
+        #expect(slide.step(at: 0.6) == .read)
+        slide.said(playing(620), at: 0.6)
+        #expect(slide.step(at: 0.6) == .step(1))
+        slide.stepped(1, at: 0.605)
+        slide.said(playing(625), at: 0.655)
+        #expect(slide.step(at: 0.8) == .wait(nil))
+        for move in 0..<8 { _ = slide.moved(by: -0.01, to: 0.5, at: 9.25 + 0.05 * Double(move)) }
+        #expect(slide.step(at: 9.6) == .read)
+        slide.said(playing(625), at: 9.6)
+        #expect(slide.step(at: 9.6) == .step(-1))
+        // The video has ended by where it is taken to be, and the finger pushes on towards the end.
+        _ = slide.moved(by: 0.14, to: 0.5, at: 9.7)
+        slide.stepped(-1, at: 9.71)
+        slide.said(playing(629), at: 9.76)
+        // The step left the video 3 s before the last place that a step goes to, so 3 s are owed and no more. A
+        // finger that goes slowly back by 6 s from there has asked for a step back.
+        _ = slide.moved(by: -0.04, to: 0.5, at: 10)
+        for move in 1...8 { _ = slide.moved(by: -0.01, to: 0.5, at: 10 + 0.05 * Double(move)) }
+        #expect(slide.step(at: 10.45) == .read)
+    }
+
+    /// Where the finger counts, the meter stretches a little past an end that the finger pushes against. Once the
+    /// stepping is over, a finger that moves on asks for nothing more, and it stretches nothing any longer.
+    @Test func theMeterIsNotLeftStretchedOnceTheSteppingIsOver() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        for move in 1...12 { _ = slide.moved(by: 0.01, to: 0.5, at: 0.05 * Double(move)) }
+        #expect(slide.step(at: 0.6) == .read)
+        slide.said(playing(620), at: 0.6)
+        #expect(slide.step(at: 0.6) == .step(1))
+        slide.stepped(1, at: 0.605)
+        slide.said(playing(625), at: 0.655)
+        // On past the end, by more than the video has left.
+        for move in 0..<24 { _ = slide.moved(by: 0.01, to: 0.5, at: 0.7 + 0.01 * Double(move)) }
+        #expect(slide.overshoot > 0)
+        // The video plays to its end, and the finger comes back a little.
+        _ = slide.moved(by: -0.01, to: 0.5, at: 10)
+        #expect(slide.step(at: 10) == .over)
+        // A finger that rests there holds the stretch, as it does at the end of any slide.
+        #expect(slide.overshoot > 0)
+        _ = slide.moved(by: 0.01, to: 0.5, at: 10.05)
+        #expect(slide.overshoot == 0)
+    }
+
+    /// A finger that turns back as a video has ended pushes against no end: it gets no tick for one, and the meter
+    /// is not stretched.
+    @Test func aFingerThatTurnsBackAsTheVideoHasEndedPushesAgainstNoEnd() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        for move in 1...12 { _ = slide.moved(by: 0.01, to: 0.5, at: 0.05 * Double(move)) }
+        #expect(slide.step(at: 0.6) == .read)
+        slide.said(playing(620), at: 0.6)
+        #expect(slide.step(at: 0.6) == .step(1))
+        slide.stepped(1, at: 0.605)
+        slide.said(playing(625), at: 0.655)
+        // A second is still owed, which is less than half a step, and the video plays to its end.
+        #expect(slide.step(at: 0.8) == .wait(nil))
+        #expect(slide.moved(by: -0.01, to: 0.5, at: 10) == nil)
+        #expect(slide.overshoot == 0)
+        #expect(slide.step(at: 10) == .over)
+    }
+
+    /// The bar is being asked as the video ends by where it is taken to be, and the finger moves on. Where the bar
+    /// then tells of a jump, somebody has clicked on the page, and what the finger did counts from there.
+    @Test func aFingerThatMovesWhileTheBarIsAskedAsTheVideoEndsIsHeardWhereTheBarTellsOfAJump() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        _ = slide.moved(by: -0.05, to: 600 / 634, at: 9)
+        #expect(slide.step(at: 9) == .read)
+        _ = slide.moved(by: -0.5, to: 300 / 634, at: 9.08)
+        slide.said(playing(100), at: 9.1)
+        let shown = try #require(slide.playhead(at: 9.1)?.place(at: 9.1))
+        #expect(abs(shown - 300) < 5, "the meter at \(shown) s")
+    }
+
+    /// Where the bar has nothing new to say then, the video has ended for all that anyone knows. Nothing that the
+    /// finger did since is shown, and the slide is over.
+    @Test func aFingerThatMovesWhileTheBarIsAskedAsTheVideoEndsIsShownNothingWhereTheBarStands() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        _ = slide.moved(by: -0.05, to: 600 / 634, at: 9)
+        #expect(slide.step(at: 9) == .read)
+        _ = slide.moved(by: -0.5, to: 300 / 634, at: 9.08)
+        slide.said(playing(625), at: 9.1)
+        // The meter is where the finger asked for before the video ended, until the slide is asked what to do.
+        #expect(slide.playhead(at: 9.1)?.place(at: 9.1) == 599)
+        #expect(slide.step(at: 9.1) == .over)
+        #expect(slide.playhead(at: 9.1)?.place(at: 9.1) == 634)
+    }
+
+    /// And where the page in front turns out to show another bar, of a video as long, before a step that was on
+    /// its way goes out: that video is stepped to where the finger points now, not to where it pointed before.
+    @Test func aFingerThatMovesAsTheVideoEndsIsHeardOverTheBarThatIsTakenUpThen() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        _ = slide.moved(by: -0.05, to: 600 / 634, at: 9)
+        #expect(slide.step(at: 9) == .read)
+        slide.said(playing(625), at: 9)
+        #expect(slide.step(at: 9) == .step(-1))
+        _ = slide.moved(by: -0.5, to: 300 / 634, at: 9.08)
+        // The other video stands at 450 s: back from there is towards 300 s, and forward would be towards 600 s.
+        let other = try #require(playing(450))
+        let isAnother = slide.turned(to: other, at: 9.09)
+        #expect(isAnother)
+        #expect(slide.step(at: 9.09) == .step(-1))
+    }
+
+    /// A page that is busy now and then may answer a step seconds late: every other question to it comes back
+    /// empty and late, and each puts off the time by which the step has to be answered. Two in a row would end
+    /// the slide. The video can have ended again by where it is taken to be in the meantime. What the finger does
+    /// then counts from where the bar says the step took the video.
+    @Test func aFingerThatMovesAsTheVideoEndsOverABusyPageIsHeardOnceItsBarAnswers() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        _ = slide.moved(by: -0.05, to: 600 / 634, at: 9)
+        #expect(slide.step(at: 9) == .read)
+        slide.said(playing(625), at: 9)
+        #expect(slide.step(at: 9) == .step(-1))
+        slide.stepped(-1, at: 9.02)
+        // The step took the video back to 629 s. Questions to its page come back empty and late for five and a
+        // half seconds in all, and by then the video has ended once more by where it is taken to be.
+        slide.keptWaiting(for: 5.5)
+        _ = slide.moved(by: -0.5, to: 300 / 634, at: 14.5)
+        slide.said(playing(629), at: 14.52)
+        let shown = try #require(slide.playhead(at: 14.52)?.place(at: 14.52))
+        #expect(abs(shown - 300) < 5, "the meter at \(shown) s")
+    }
+
+    /// What the finger did once the video had ended is let go with the rest when the slide says that it is over.
+    /// Whatever the bar says after that, nothing is owed for it.
+    @Test func whatAFingerDidOnceTheVideoHadEndedIsLetGoWithTheRest() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        _ = slide.moved(by: -0.5, to: 300 / 634, at: 10)
+        #expect(slide.step(at: 10) == .over)
+        slide.said(playing(100), at: 10.1)
+        #expect(slide.playhead(at: 10.1)?.place(at: 10.1) == 100)
+    }
+
+    /// What was kept counts once. When the bar answers the step that took the video back, it is not counted again.
+    @Test func whatAFingerDidAsTheVideoEndedCountsOnce() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        for move in 1...12 { _ = slide.moved(by: 0.01, to: 0.5, at: 0.05 * Double(move)) }
+        #expect(slide.step(at: 0.6) == .read)
+        slide.said(playing(620), at: 0.6)
+        #expect(slide.step(at: 0.6) == .step(1))
+        slide.stepped(1, at: 0.605)
+        slide.said(playing(625), at: 0.655)
+        #expect(slide.step(at: 0.8) == .wait(nil))
+        for move in 0..<8 { _ = slide.moved(by: -0.01, to: 0.5, at: 9.25 + 0.05 * Double(move)) }
+        #expect(slide.step(at: 9.6) == .read)
+        slide.said(playing(625), at: 9.6)
+        #expect(slide.step(at: 9.6) == .step(-1))
+        // Five moves back are kept. With what was owed before, they come to two steps more than the one on its way.
+        for move in 0..<5 { _ = slide.moved(by: -0.02, to: 0.5, at: 9.66 + 0.01 * Double(move)) }
+        slide.stepped(-1, at: 9.71)
+        let atOnce = try #require(slide.playhead(at: 9.71)?.place(at: 9.71))
+        #expect(abs(atOnce - 619) < 0.01, "the meter at \(atOnce) s once the step has gone out")
+        slide.said(playing(629), at: 9.76)
+        #expect(slide.playhead(at: 9.76)?.place(at: 9.76) == 619)
+    }
+
+    /// And it counts in the order that it was done: where the finger points to a place, the last place is the one.
+    @Test func whatAFingerDidAsTheVideoEndedCountsInTheOrderThatItWasDone() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        _ = slide.moved(by: -0.05, to: 600 / 634, at: 9)
+        #expect(slide.step(at: 9) == .read)
+        slide.said(playing(625), at: 9)
+        #expect(slide.step(at: 9) == .step(-1))
+        // The video has ended by where it is taken to be. The finger goes to 500 s, and on to 300 s.
+        _ = slide.moved(by: -0.15, to: 500 / 634, at: 9.07)
+        _ = slide.moved(by: -0.3, to: 300 / 634, at: 9.08)
+        slide.stepped(-1, at: 9.095)
+        let shown = try #require(slide.playhead(at: 9.1)?.place(at: 9.1))
+        #expect(abs(shown - 300) < 5, "the meter at \(shown) s")
+    }
+
+    /// The same before the bar is found: of two places that the finger pointed to, the video goes to the last.
+    @Test func whatAFingerDidBeforeTheBarWasFoundCountsInTheOrderThatItWasDone() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        _ = slide.moved(by: 0.15, to: 500 / 634, at: 0.02)
+        _ = slide.moved(by: -0.3, to: 300 / 634, at: 0.04)
+        slide.found(try #require(bar(400)), at: 0.05)
+        #expect(slide.step(at: 0.05) == .step(-1))
+    }
+
+    /// The page in front is asked for its bar while a step is on its way, and shows the bar that was stepped,
+    /// where it stood. Nothing is known by that about where the video is, so what the finger did as the video
+    /// ended is still kept, and the meter stays where it was.
+    @Test func whatAFingerDidAsTheVideoEndedIsKeptWhereTheSameBarIsFoundAgain() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        _ = slide.moved(by: 0.01, to: 627 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        _ = slide.moved(by: -0.05, to: 600 / 634, at: 9)
+        #expect(slide.step(at: 9) == .read)
+        slide.said(playing(625), at: 9)
+        #expect(slide.step(at: 9) == .step(-1))
+        _ = slide.moved(by: -0.5, to: 300 / 634, at: 9.08)
+        let same = try #require(playing(625))
+        let isAnother = slide.turned(to: same, at: 9.085)
+        #expect(!isAnother)
+        #expect(slide.playhead(at: 9.085)?.place(at: 9.085) == 599)
+        slide.stepped(-1, at: 9.095)
+        let shown = try #require(slide.playhead(at: 9.1)?.place(at: 9.1))
+        #expect(abs(shown - 300) < 5, "the meter at \(shown) s")
+    }
+
+    /// Where the finger counts, it is the same until the bar has answered a step: a video that would have ended
+    /// by now if its bar had been right when it was found is still stepped, and the finger is heard.
+    @Test func aFingerThatCountsIsHeardOverAVideoThatMayHaveEndedUntilItsBarHasAnsweredAStep() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        slide.found(try #require(PlayerReading(position: 630, length: 634, isPlaying: true)), at: 0)
+        _ = slide.moved(by: -0.2, to: 0.5, at: 6)
+        #expect(slide.step(at: 6) == .read)
+        slide.said(PlayerReading(position: 630, length: 634, isPlaying: true), at: 6.01)
+        #expect(slide.step(at: 6.01) == .step(-1))
+    }
+
+    /// A video that is paused at its end has not played to it, and stays there. A finger that moves over it is
+    /// heard at once: nothing is on its way that would say where the video is.
+    @Test func aFingerIsHeardOverAVideoThatIsPausedAtItsEnd() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .relative, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(626)), at: 0)
+        for move in 1...12 { _ = slide.moved(by: 0.01, to: 0.5, at: 0.05 * Double(move)) }
+        #expect(slide.step(at: 0.6) == .read)
+        slide.said(bar(626), at: 0.6)
+        #expect(slide.step(at: 0.6) == .step(1))
+        slide.stepped(1, at: 0.605)
+        // This page's step goes further than a step is taken to go: to the very end, where the video stays paused.
+        slide.said(bar(634), at: 0.655)
+        for move in 1...12 { _ = slide.moved(by: -0.01, to: 0.5, at: 1 + 0.05 * Double(move)) }
+        #expect(slide.step(at: 1.6) == .read)
+        slide.said(bar(634), at: 1.6)
+        #expect(slide.step(at: 1.6) == .step(-1))
+    }
+
+    /// A step back over a video that has played on can be answered from further on than the bar's answer before.
+    /// That is the video's own doing and nothing else's, so it is not one of the three times that something else
+    /// moved the video: three are still followed after it.
+    @Test func aStepBackOverAVideoThatHasPlayedOnIsNotSomethingElse() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 107 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(105), at: 0.065)
+        // Twenty seconds on the video is at 125 s, and its bar still says 105 s. The finger points at 119 s, and one
+        // step back takes the video to 120 s: further on than the bar's answer before, and no further than it plays.
+        _ = slide.moved(by: 0.01, to: 119 / 634, at: 20.065)
+        #expect(slide.step(at: 20.065) == .read)
+        slide.said(playing(105), at: 20.065)
+        #expect(slide.step(at: 20.065) == .step(-1))
+        slide.stepped(-1, at: 20.07)
+        slide.said(playing(120), at: 20.12)
+        #expect(slide.step(at: 20.2) == .wait(nil))
+        // Three times another bar of a video as long is taken up, and each is stepped to where the finger points.
+        for (place, time) in [(300.0, 21.0), (500, 22), (200, 23)] {
+            #expect(slide.turned(to: try #require(playing(place)), at: time))
+            #expect(slide.step(at: time) != .wait(nil))
+        }
+        // The fourth is left where it is.
+        #expect(slide.turned(to: try #require(playing(400)), at: 24))
+        #expect(slide.step(at: 24) == .wait(nil))
+    }
+
+    /// A video has begun again only where it may have come to its end. One that a step back takes from its middle
+    /// to its start has not: the step threw it there, and the slide is over.
+    @Test func aStepBackThatTakesAVideoFromItsMiddleToItsStartHasThrownIt() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 20 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(-1))
+        slide.stepped(-1, at: 0.015)
+        // The first answer of a slide says where the video is, and nothing is judged by it.
+        slide.said(bar(95), at: 0.065)
+        #expect(slide.step(at: 0.125) == .read)
+        slide.said(bar(95), at: 0.125)
+        #expect(slide.step(at: 0.125) == .step(-1))
+        slide.stepped(-1, at: 0.13)
+        slide.said(bar(0), at: 0.18)
+        #expect(slide.isWild)
+        #expect(slide.step(at: 0.24) == .over)
+    }
+
+    /// And only where it stands near its start. One that a step back takes from its last second to its middle has
+    /// not begun again either: that is a throw too, whatever a video does that is set to repeat a part of itself.
+    @Test func aStepBackThatTakesAVideoFromItsEndToItsMiddleHasThrownIt() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(620)), at: 0)
+        // The finger points at the end, and two steps take the video as near to it as steps may: 630 s of 634.
+        _ = slide.moved(by: 0.01, to: 1, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(625), at: 0.065)
+        #expect(slide.step(at: 0.125) == .read)
+        slide.said(playing(625), at: 0.125)
+        #expect(slide.step(at: 0.125) == .step(1))
+        slide.stepped(1, at: 0.13)
+        slide.said(playing(630), at: 0.18)
+        #expect(slide.step(at: 0.24) == .wait(nil))
+        // In the video's last second the finger moves back and points at 240 s. A step back goes out, and the bar
+        // answers it from 300 s: no video gets there by beginning again.
+        _ = slide.moved(by: -0.6, to: 240 / 634, at: 4)
+        #expect(slide.step(at: 4) == .read)
+        slide.said(playing(633), at: 4)
+        #expect(slide.step(at: 4) == .step(-1))
+        slide.stepped(-1, at: 4.005)
+        slide.said(playing(300), at: 4.25)
+        #expect(slide.isWild)
+        #expect(slide.step(at: 4.31) == .over)
+    }
+
+    /// A video of 634 s that is paused at 300 s and stepped to 310 s, on a page where a step goes 10 s. `rest`
+    /// after the bar said so, it answers a step back, which the finger asked for by pointing at 303 s, from 300 s.
+    private func steppedBack(after rest: Double) throws -> (slide: SteppedSlide, time: Double) {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(300)), at: 0)
+        _ = slide.moved(by: 0.01, to: 310 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(bar(310), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        let time = 0.065 + rest
+        _ = slide.moved(by: -0.01, to: 303 / 634, at: time - 0.055)
+        #expect(slide.step(at: time - 0.055) == .read)
+        slide.said(bar(310), at: time - 0.055)
+        #expect(slide.step(at: time - 0.055) == .step(-1))
+        slide.stepped(-1, at: time - 0.05)
+        slide.said(bar(300), at: time)
+        return (slide, time)
+    }
+
+    /// A step back after a rest that takes the video before the place is past it like any other. Nothing says
+    /// that this video plays, so its bar is taken at its word: the video stands one step before where it stood,
+    /// and that is nearer the place, so it is left there. That is so for as long as the video cannot have played
+    /// to its end and on to where it is now since its bar last answered. To be at 300 s after beginning again it
+    /// has to have played 624 s, which takes 156 s at four times the speed, less the second that a bar may be off.
+    @Test func aStepBackAfterARestIsJudgedLikeAnyOther() throws {
+        var (slide, time) = try steppedBack(after: 155.5)
+        // 3 s before the place, from 7 s after it.
+        #expect(slide.step(at: time + 0.065) == .wait(nil))
+        #expect(slide.playhead(at: time + 0.065)?.place(at: time + 0.065) == 300)
+    }
+
+    /// After a rest in which the video can have played to its end and on to where it is now, nothing says that it
+    /// stood still: nothing says that it plays, and of a video that is set to repeat Safari never does. It may
+    /// have begun again unseen, and then its bar's word from before the step is as old as the rest is long. So
+    /// the video is taken to have been one step before where it is now. A video that did stand still is stepped
+    /// twice more for that, and is left where its bar's word would have left it at once.
+    @Test func aBarIsNotTakenAtItsWordOnceItsVideoCanHaveBegunAgainUnseen() throws {
+        var (slide, time) = try steppedBack(after: 155.9)
+        // As one that was at 305 s, it was 2 s from the place and is 3 s from it now: forward it goes.
+        #expect(slide.step(at: time + 0.065) == .read)
+        slide.said(bar(300), at: time + 0.065)
+        #expect(slide.step(at: time + 0.065) == .step(1))
+        slide.stepped(1, at: time + 0.07)
+        slide.said(bar(310), at: time + 0.12)
+        // The bar's word is fresh now: 7 s past the place, from 3 s before it. Back it goes.
+        #expect(slide.step(at: time + 0.185) == .read)
+        slide.said(bar(310), at: time + 0.185)
+        #expect(slide.step(at: time + 0.185) == .step(-1))
+        slide.stepped(-1, at: time + 0.19)
+        slide.said(bar(300), at: time + 0.24)
+        // Past the place for the third time, and there it is left.
+        #expect(slide.step(at: time + 0.305) == .wait(nil))
+        #expect(slide.playhead(at: time + 0.305)?.place(at: time + 0.305) == 300)
+    }
+
+    /// A clip hardly longer than one step: a step back from its end takes it to its start, and that looks like a
+    /// clip that has begun again. It is still a step that took the video past the place, and it is judged: the
+    /// start is nearer than the end was, so the clip is left there and not sent to and fro.
+    @Test func aClipHardlyLongerThanAStepIsNotSentToAndFro() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(0, of: 11)), at: 0)
+        // The finger points at 3 s of 11 s, and a step goes 10 s here.
+        _ = slide.moved(by: 0.01, to: 3 / 11, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(bar(10, of: 11), at: 0.165)
+        #expect(slide.step(at: 0.23) == .read)
+        slide.said(bar(10, of: 11), at: 0.23)
+        #expect(slide.step(at: 0.23) == .step(-1))
+        slide.stepped(-1, at: 0.235)
+        slide.said(bar(0, of: 11), at: 0.385)
+        #expect(!slide.isWild)
+        // 3 s before the place, from 7 s after it.
+        #expect(slide.step(at: 0.45) == .wait(nil))
+    }
+
+    /// How far a step led is told from what the bar said just before it, and not from its answer to the step
+    /// before: a bar that goes with its video says something else by then. Nothing says that this video plays, so
+    /// its bar is taken at its word, and that word is the one it gave last.
+    @Test func howFarAStepLedIsToldFromWhatTheBarSaidJustBeforeIt() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 107 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(bar(105), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        // A minute on the video has played to 165 s, and its bar says so. The finger points at 171 s. A step goes
+        // 10 s on this page and takes the video to 175 s: 4 s past the place, from 6 s before it.
+        _ = slide.moved(by: 0.01, to: 171 / 634, at: 60.2)
+        #expect(slide.step(at: 60.2) == .read)
+        slide.said(bar(165), at: 60.2)
+        #expect(slide.step(at: 60.2) == .step(1))
+        slide.stepped(1, at: 60.205)
+        slide.said(bar(175), at: 60.255)
+        #expect(slide.step(at: 60.32) == .wait(nil))
+    }
+
+    /// A clip that is set to repeat is taken to be paused in Safari, and its bar may stand while it plays. A step
+    /// back that finds such a clip at its start has not taken it there from where the bar said: the clip may have
+    /// begun again since, and then nobody knows where it was. So it is not left at its start for being nearer
+    /// the place than the bar's old word. It is stepped on to where the finger points.
+    @Test func aClipThatMayHaveBegunAgainUnseenIsSteppedOnToWhereTheFingerPoints() throws {
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(bar(13, of: 20)), at: 0)
+        _ = slide.moved(by: 0.01, to: 0.9, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(bar(18, of: 20), at: 0.065)
+        #expect(slide.step(at: 0.2) == .wait(nil))
+        // Four seconds on the clip has played to its end and begun again. It is at 2 s, and its bar still says
+        // 18 s. The finger points at 8.5 s, and one step back takes the clip to its start.
+        _ = slide.moved(by: -0.01, to: 0.425, at: 4.2)
+        #expect(slide.step(at: 4.2) == .read)
+        slide.said(bar(18, of: 20), at: 4.2)
+        #expect(slide.step(at: 4.2) == .step(-1))
+        slide.stepped(-1, at: 4.205)
+        slide.said(bar(0, of: 20), at: 4.255)
+        // Two steps forward take it to 10 s: 1.5 s past the place, and as near as steps of 5 s get.
+        #expect(slide.step(at: 4.32) == .read)
+        slide.said(bar(0, of: 20), at: 4.32)
+        #expect(slide.step(at: 4.32) == .step(1))
+        slide.stepped(1, at: 4.325)
+        slide.said(bar(5, of: 20), at: 4.375)
+        #expect(slide.step(at: 4.44) == .read)
+        slide.said(bar(5, of: 20), at: 4.44)
+        #expect(slide.step(at: 4.44) == .step(1))
+        slide.stepped(1, at: 4.445)
+        slide.said(bar(10, of: 20), at: 4.495)
+        #expect(slide.step(at: 4.56) == .wait(nil))
+        #expect(slide.playhead(at: 4.56)?.place(at: 4.56) == 10)
+    }
+
+    /// A bar that answered a moment before a step went out is taken at its word for where the video was, and
+    /// that moment is told from when the step went out. The time that a late question took after the step is no
+    /// part of it.
+    @Test func whenAStepWentOutIsNotPutOffByALateQuestion() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+        slide.found(try #require(playing(100)), at: 0)
+        _ = slide.moved(by: 0.01, to: 112 / 634, at: 0.01)
+        #expect(slide.step(at: 0.01) == .step(1))
+        slide.stepped(1, at: 0.015)
+        slide.said(playing(110), at: 0.065)
+        // 0.4 s on the finger points at 116 s, and a step goes out. The first question after it comes back empty
+        // and late, a quarter of a second on, and the bar answers at the second.
+        _ = slide.moved(by: 0.01, to: 116 / 634, at: 0.465)
+        #expect(slide.step(at: 0.465) == .read)
+        slide.said(playing(110), at: 0.465)
+        #expect(slide.step(at: 0.465) == .step(1))
+        slide.stepped(1, at: 0.47)
+        slide.keptWaiting(for: 0.25)
+        slide.said(playing(120), at: 0.73)
+        // 4 s past the place, from 6 s before it by the bar's word. It is left there.
+        #expect(slide.step(at: 0.8) == .wait(nil))
+    }
+
+    /// A step back that the bar answers from further on has not shown how far a step goes, though a video can
+    /// have played that far in the time. The answer went the other way than the step.
+    @Test func nothingIsLearntFromAStepBackThatIsAnsweredFromFurtherOn() throws {
+        // Steps back from 100 s. The first is answered from 95 s, and the next two each from 1.75 s further on.
+        let outcome = try rests(at: 60, from: 100, over: [95, 96.75, 98.5])
+        #expect(outcome.sent == [-1, -1, -1])
+        #expect(outcome.slide.stride == nil)
+    }
+
+    /// How far a step goes is measured only where the bar answered it within 0.6 s of its answer before. Over a
+    /// longer time nobody knows how far the video played by itself.
+    @Test func aStepIsMeasuredOnlyWithinSixTenthsOfASecondOfTheAnswerBefore() throws {
+        for (rest, stride) in [(0.59, 5.0 as Double?), (0.61, nil)] {
+            var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+            slide.found(try #require(bar(100)), at: 0)
+            _ = slide.moved(by: 0.01, to: 300 / 634, at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(1))
+            slide.stepped(1, at: 0.015)
+            slide.said(bar(105), at: 0.065)
+            #expect(slide.step(at: 0.13) == .read)
+            slide.said(bar(105), at: 0.13)
+            #expect(slide.step(at: 0.13) == .step(1))
+            slide.stepped(1, at: 0.135)
+            slide.said(bar(110), at: 0.185)
+            // The next step goes out 0.4 s on, and its answer comes so long after the answer before.
+            #expect(slide.step(at: 0.585) == .read)
+            slide.said(bar(110), at: 0.585)
+            #expect(slide.step(at: 0.585) == .step(1))
+            slide.stepped(1, at: 0.59)
+            slide.said(bar(115), at: 0.185 + rest)
+            #expect(slide.stride == stride, "\(rest)")
+        }
+    }
+
+    /// Over a video that plays, a bar is taken at its word for where the video was before a step only if it had
+    /// answered within 0.6 s of that step going out. One that has said nothing for longer may be behind its video.
+    @Test func aBarOverAVideoThatPlaysIsTakenAtItsWordForSixTenthsOfASecond() throws {
+        func playing(_ position: Double) -> PlayerReading? { PlayerReading(position: position, length: 634, isPlaying: true) }
+        for (rest, next) in [(0.59, SteppedSlide.Step.wait(nil)), (0.61, .read)] {
+            var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+            slide.found(try #require(playing(100)), at: 0)
+            _ = slide.moved(by: 0.01, to: 112 / 634, at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(1))
+            slide.stepped(1, at: 0.015)
+            // A step goes 10 s here.
+            slide.said(playing(110), at: 0.065)
+            // The finger points at 116 s, and the next step goes out so long after that answer.
+            let out = 0.065 + rest
+            _ = slide.moved(by: 0.01, to: 116 / 634, at: out - 0.005)
+            #expect(slide.step(at: out - 0.005) == .read)
+            slide.said(playing(110), at: out - 0.005)
+            #expect(slide.step(at: out - 0.005) == .step(1))
+            slide.stepped(1, at: out)
+            slide.said(playing(120), at: out + 0.05)
+            // 4 s past the place. By the bar's word the video was 6 s before it, and is left where it is. As one
+            // that was a step of 5 s before where it is now, it was 1 s before the place, and is taken back.
+            #expect(slide.step(at: out + 0.12) == next, "\(rest)")
+        }
+    }
+
+    /// One step can have led from what the bar said to what it says now if that is no further than 21.5 s: a step
+    /// of 5 s at four times the speed, and the second and a half that a bar may be off. From further back no
+    /// step leads here, and the bar was behind its video.
+    @Test func aBarIsTakenAtItsWordOnlyAsFarAsOneStepCanHaveLed() throws {
+        for (answer, next) in [(121.0, SteppedSlide.Step.wait(nil)), (122.0, .read)] {
+            var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+            slide.found(try #require(bar(90)), at: 0)
+            _ = slide.moved(by: 0.01, to: 112 / 634, at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(1))
+            slide.stepped(1, at: 0.015)
+            slide.said(bar(100), at: 0.065)
+            #expect(slide.step(at: 0.13) == .read)
+            slide.said(bar(100), at: 0.13)
+            #expect(slide.step(at: 0.13) == .step(1))
+            slide.stepped(1, at: 0.135)
+            // By the bar's word the video was 12 s before the place, which is further than it is past it now. As
+            // one that was 5 s before where it is now, it was nearer, and a step back goes out.
+            slide.said(bar(answer), at: 0.185)
+            #expect(slide.step(at: 0.25) == next, "\(answer)")
+        }
+    }
+
+    /// While a step is read back and nobody knows how far one goes, a bar that is found again is the same bar up
+    /// to 20 s from where it stood, the way the step went: a step of 5 s at four times the speed. With the second
+    /// and a half that a bar may be off, that is up to 21 s, and at 22 s it is another.
+    @Test func aBarFoundAgainIsTheSameBarAsFarAsAStepGoesAtTheFastest() throws {
+        for (aim, count, same, other) in [(330.0, 1, 321.0, 322.0), (270.0, -1, 279.0, 278.0)] {
+            var slide = SteppedSlide(edgeMM: 100, mode: .absolute, sensitivity: 1, at: 0)
+            slide.found(try #require(bar(300)), at: 0)
+            _ = slide.moved(by: 0.01, to: aim / 634, at: 0.01)
+            slide.said(bar(300), at: 0.01)
+            #expect(slide.step(at: 0.01) == .step(count))
+            slide.stepped(count, at: 0.015)
+            var further = slide
+            #expect(!slide.turned(to: try #require(bar(same)), at: 0.03), "\(same)")
+            #expect(further.turned(to: try #require(bar(other)), at: 0.03), "\(other)")
+        }
     }
 
     /// What is let go is not owed again when the bar answers a step that was still on its way: the place the
