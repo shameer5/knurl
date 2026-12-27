@@ -605,11 +605,13 @@ final class GestureRouter {
                     guard bar.step(count > 0) else {
                         // A step that the page did not take in time may still arrive. No other is sent after it, and no key.
                         if PageBar.isLate(since: asked) { return end(because: "the page did not take a step in time", tooSlow: true, after: done) }
-                        // A bar that takes no step at all is one for the keys. One that took some is gone.
+                        // A bar that takes no step at all is one for the keys. One that took some is gone, and if it
+                        // went before it had answered a single step, it is not tried again for this video.
                         guard hasStepped else {
                             giveUp(neverAnswered: true)
                             return .noUse
                         }
+                        if !hasAnswered { giveUp(neverAnswered: false) }
                         return end(because: "the seek bar is gone, or it is the bar of another video", after: done)
                     }
                     (hasStepped, looks) = (true, 0)

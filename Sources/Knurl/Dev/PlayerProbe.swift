@@ -210,14 +210,15 @@ enum PlayerProbe {
         var bar = first
         for forward in [true, false] {
             // As a slide does it: no step to a Mac that is locked by now, to an app that is not in front any more, or to
-            // a bar whose page is not.
+            // a bar whose page is not. A slide looks at the Mac once more just before the step, and this does not.
             if let why = SeekKeys.keyboard.glance(keys, in: process, allowed: [keys.id]).refusal(ofAStepIn: keys) {
                 say("no step \(forward ? "forward" : "back"), and none after it: \(why)")
                 break
             }
             if !bar.isInFront() {
                 // As a slide does it: the page in front is looked through again. A bar there may be the same one, on a
-                // page that the app calls something else by now, and whether an app does that is worth knowing.
+                // page that the app calls something else by now, and whether an app does that is worth knowing. A slide
+                // takes only a bar of a video as long there, and this takes any.
                 guard case let .bar(again, stands) = PageBar.find(in: process) else {
                     say("no step \(forward ? "forward" : "back"), and none after it: the page of the seek bar is not the one in front any more")
                     break
