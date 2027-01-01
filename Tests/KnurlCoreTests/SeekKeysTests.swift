@@ -48,6 +48,11 @@ private func scene(_ keys: SeekKeys, _ focus: Focus? = player()) -> KeyScene {
         #expect(SeekKeys.all.last?.seconds == 5)
     }
 
+    /// Settings says of an app that nobody has tried it until somebody has. Four were, by hand, on one Mac.
+    @Test func fourWereTriedByHand() {
+        #expect(SeekKeys.all.filter(\.tried).map(\.id) == ["com.apple.Safari", "com.google.Chrome", "company.thebrowser.Browser", "company.thebrowser.dia"])
+    }
+
     @Test func whatASlideDidIsSaidInSecondsWhereTheyAreKnown() throws {
         let iina = try keys("com.colliderli.iina"), safari = try keys("com.apple.Safari")
         #expect([-2, -1, 0, 1, 12].map(iina.told) == ["−10 s", "−5 s", "0 s", "+5 s", "+60 s"])

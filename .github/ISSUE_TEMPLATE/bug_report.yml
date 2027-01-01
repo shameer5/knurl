@@ -47,7 +47,7 @@ body:
     attributes:
       label: Knurl version
       description: Settings, General. Say so if you built it yourself.
-      placeholder: 0.1.0
+      placeholder: 0.2.0
     validations:
       required: true
   - type: textarea

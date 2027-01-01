@@ -8,7 +8,7 @@ import KnurlCore
 final class Updater: ObservableObject {
     static let shared: Updater = {
         #if DEBUG
-        // `--pretend-update 0.2.0` answers every check with that version, to see how an update shows.
+        // `--pretend-update 9.0.0` answers every check with that version, to see how an update shows.
         // GitHub is not asked, and nothing is saved.
         let arguments = CommandLine.arguments
         if let flag = arguments.firstIndex(of: "--pretend-update"), arguments.indices.contains(flag + 1) {

@@ -1,7 +1,8 @@
 import Foundation
 
 /// How a slide turns into presses. A press goes out blind: nobody says where the video is, so there is nothing to
-/// follow, and the slide is a jog. All four are choices of feel, and nobody has tried them on a video yet.
+/// follow, and the slide is a jog. All three are choices of feel. They have been used on a video by hand, and none
+/// of them was measured.
 public enum Jog {
     /// Finger for one press, in millimetres. A nudge of 5 mm is one, the ordinary slide of 32 mm in the touches
     /// saved on 19 December 2026 is four, and the whole bottom edge of a MacBook Air (13-inch, M4) is thirteen.
@@ -26,13 +27,16 @@ public struct SeekKeys: Equatable, Sendable, Identifiable {
     /// How far one press moves the video. nil where that is up to the page: YouTube and Netflix say 5 and 10 seconds.
     public let seconds: Int?
     public let place: Place
+    /// Whether a video in the app has been scrubbed by hand. Settings says of every other that nobody has tried it.
+    public let tried: Bool
     /// The name under which the app keeps the display from going to sleep while a video plays, and only then.
     private let hold: String
 
     /// The plain arrow keys, which move the video in all of them. Never a letter, which would be typed if the guard
     /// were wrong, and never with ⌘, which goes a page back.
-    private init(_ id: String, seconds: Int? = nil, place: Place = .page, hold: String) {
+    private init(_ id: String, seconds: Int? = nil, place: Place = .page, tried: Bool = false, hold: String) {
         self.id = id
+        self.tried = tried
         back = KeyCombo(keyCode: 123, modifiers: 0, label: "←")
         forward = KeyCombo(keyCode: 124, modifiers: 0, label: "→")
         self.seconds = seconds
@@ -41,12 +45,14 @@ public struct SeekKeys: Equatable, Sendable, Identifiable {
     }
 
     /// Read from the sources of WebKit, Chromium, Firefox and IINA in December 2026, and from none of the apps.
-    /// IINA's seconds are what it comes with: its user can give its keys another meaning.
+    /// IINA's seconds are what it comes with: its user can give its keys another meaning. In the four marked as
+    /// tried, a video was scrubbed by hand, by the seek bar of its page, on one MacBook Air (13-inch, M4) with
+    /// macOS 26.5.2, by 1 January 2027.
     public static let all = [
-        SeekKeys("com.apple.Safari", hold: "com.apple.WebCore: HTMLMediaElement playback"),
-        SeekKeys("com.google.Chrome", hold: "Video Wake Lock"),
-        SeekKeys("company.thebrowser.Browser", hold: "Video Wake Lock"),
-        SeekKeys("company.thebrowser.dia", hold: "Video Wake Lock"),
+        SeekKeys("com.apple.Safari", tried: true, hold: "com.apple.WebCore: HTMLMediaElement playback"),
+        SeekKeys("com.google.Chrome", tried: true, hold: "Video Wake Lock"),
+        SeekKeys("company.thebrowser.Browser", tried: true, hold: "Video Wake Lock"),
+        SeekKeys("company.thebrowser.dia", tried: true, hold: "Video Wake Lock"),
         SeekKeys("com.microsoft.edgemac", hold: "Video Wake Lock"),
         SeekKeys("com.brave.Browser", hold: "Video Wake Lock"),
         SeekKeys("org.mozilla.firefox", hold: "video-playing"),

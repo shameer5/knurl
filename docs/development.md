@@ -42,7 +42,7 @@ These exist only in dev builds, compiled behind `#if DEBUG`. Most of their code 
 - **The seek bar of a page.** `--seekbar [seconds]` watches the app in front in the same way, and writes down what the sliders on its page say of themselves, if it is one of those apps: where each stands, between what ends, how wide it is, and its own words for that with an "a" for every letter. It says which of them a slide would take for the seek bar, and how long the questions took. It steps nothing. `--seekbar step` waits for a browser in front whose page shows a seek bar, steps it once forward and once back, and writes down how long after each step the bar said so: that moves the video, which can be seen and heard. Before each of the two steps it looks at the Mac and the app in front, then asks the app whether the bar's page is still the one in front, and writes down what held a step back. A slide looks at the Mac once more between that question and the step, and this does not. Where the app does not call the page in front what it called it when the bar was found, it says so, looks the page through again, and steps the bar it finds there, of a video of any length, where a slide takes only one of a video as long. Both are in `~/Library/Logs/Knurl/seekbar.txt` too, which holds how long a video is and where it stood, so it is not a file to post. Open them like the ones before. No check runs either.
 - **Trying a look.** `--glass-pad` puts the trackpad drawing on Liquid Glass. The app draws the trackpad's zones as `glow`; `--pad-style <name>` draws them in one of the fourteen other styles that were tried, and `--snapshot <folder> pad-` renders them side by side.
 - **Glossary.** The project's vocabulary, and the measurements behind the rules for taps, are in `Sources/Knurl/Dev/Glossary.swift`. The debug console shows them, and `--glossary` prints them as Markdown.
-- **Pretending an update.** `--pretend-update 0.2.0` starts the app with every update check answered by that version, so the menu row, the dot on the icon and the button in Settings can be seen as they will be when it is out. GitHub is not asked, and nothing is saved.
+- **Pretending an update.** `--pretend-update 9.0.0` starts the app with every update check answered by that version, so the menu row, the dot on the icon and the button in Settings can be seen as they will be when it is out. GitHub is not asked, and nothing is saved.
 - **One thing at a time.** `--show settings`, `tour`, `fit`, `taps`, `console` or `meter` starts the app with only that on screen, for looking at a design change. `fit` is the tour opened at its hand-fitting page, `taps` at its page for taps beside the trackpad.
 
 ```sh
@@ -62,7 +62,7 @@ open -W -n "dist/Knurl Dev.app" --args --focus 60; cat ~/Library/Logs/Knurl/focu
 open -W -n "dist/Knurl Dev.app" --args --seekbar 60; cat ~/Library/Logs/Knurl/seekbar.txt       # what the sliders of the page in front say, while a video plays there
 open -W -n "dist/Knurl Dev.app" --args --seekbar step; cat ~/Library/Logs/Knurl/seekbar.txt     # one step forward and one back on that page's seek bar
 open "dist/Knurl Dev.app" --args --show meter   # the level meter, left up until the next slide ends
-open "dist/Knurl Dev.app" --args --pretend-update 0.2.0   # as if 0.2.0 were out; GitHub is not asked
+open "dist/Knurl Dev.app" --args --pretend-update 9.0.0   # as if 9.0.0 were out; GitHub is not asked
 ```
 
 A copy of Knurl that is opened asks every other copy to quit, because two would handle every gesture twice. `--snapshot`, `--glossary` and `--selftest --quiet` are safe beside a running copy. The full `--selftest` stops the motion sensor, which a running copy shares.
@@ -78,7 +78,7 @@ A certificate of your own ends that for Accessibility, because every build then 
 3. Build as usual. The script finds the certificate by its name. The first time, macOS asks whether `codesign` may use the new key: choose Always Allow. If nobody answers within 45 seconds the build is signed ad-hoc as before.
 4. Grant accessibility once more. From then on it survives rebuilds.
 
-The password behind unlocking with a tap does not survive a rebuild even so. On 24 December 2026, on a MacBook Air (13-inch, M4) with macOS 26.5, a rebuild signed with the same certificate was refused the item an earlier build had saved, without a question. A build that opens with unlocking on removes a password it is refused, and switches unlocking off: after a rebuild, switch it on again and type the password in. Going back to the earlier build does not bring the password back. Whether a connected player stays connected has not been tried.
+The password behind unlocking with a tap does not survive a rebuild even so. On 24 December 2026, on a MacBook Air (13-inch, M4) with macOS 26.5, a rebuild signed with the same certificate was refused the item an earlier build had saved, without a question. A build that opens with unlocking on removes a password it is refused, and switches unlocking off: after a rebuild, switch it on again and type the password in. Going back to the earlier build does not bring the password back. Whether a connected player stays connected has not been confirmed.
 
 Keychain Access marks such a certificate as not trusted. Leave it so: signing does not need it trusted.
 

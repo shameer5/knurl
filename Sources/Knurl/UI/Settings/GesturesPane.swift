@@ -175,7 +175,7 @@ extension SettingsRootView {
                     Toggle(isOn: Binding(get: { store.settings.seekKeyApps.contains(app.id) },
                                          set: { if $0 { store.settings.seekKeyApps.insert(app.id) } else { store.settings.seekKeyApps.remove(app.id) } })) {
                         label(app.id, name, (app.place == .page ? "Knurl steps the seek bar of the page in front, or presses \(name)'s own seek keys."
-                                                                : "Knurl presses \(name)'s own seek keys.") + " Nobody has tried it in \(name) yet.")
+                                                                : "Knurl presses \(name)'s own seek keys.") + (app.tried ? "" : " Nobody has tried it in \(name) yet."))
                     }
                 }
                 if !store.settings.seekKeyApps.isEmpty, !permissions.accessibility { grantRow("Pressing keys needs Accessibility access") }

@@ -121,7 +121,7 @@ A browser has no dictionary to ask where its video is, and neither has IINA. Knu
 - **The seek bar of the page.** Many players draw their seek bar as a slider that a screen reader can use. It says where the video is and how long it is, and it can be told to go a step forward or back. Where the page in front shows one, Knurl steps it, and the video scrubs like a track: the meter shows its time, its length and the browser's mark.
 - **The app's arrow keys.** Where the page shows no such bar, or the bar turns out to be no use, Knurl presses the left and right arrow keys. That goes out blind. Nobody says where the video is or whether a key moved it, so the overlay counts the presses and follows nothing. IINA has no pages, and is moved by its keys alone.
 
-The seek bar was measured on YouTube's page and on the W3C's example of a seek slider, in WebKit and outside any browser. Nobody has tried either way in a real browser yet: [Limitations](limitations.md#never-run-for-real) says what that leaves open.
+The seek bar was measured on YouTube's page and on the W3C's example of a seek slider, in WebKit and outside any browser. By hand, on one Mac, a video has been scrubbed by its seek bar in Safari, Chrome, Arc and Dia, and, with an earlier test copy, by the keys in one of them: [Limitations](limitations.md#used-by-hand-never-measured) says what that leaves open.
 
 #### The seek bar of a page
 
@@ -299,7 +299,7 @@ The overlay shows there too: the level meter while an edge is slid, and the labe
 - It lets every click through and never takes the keyboard.
 - It goes at once when the Mac is unlocked, when the display goes dark, when another account takes the screen and when the Mac goes to sleep. What is left of it shows on the desktop. After a sleep nothing of it comes back.
 - If nothing takes it away it goes by itself, five seconds after it was last shown, even if Knurl's main thread hangs. So the meter of a finger that lies still on an edge for longer than that is gone until the level changes again.
-- At the middle of the bottom edge macOS draws the account's picture and the password field. A meter or a label that belongs there sits 180 points up, which is meant to clear them. Nobody has looked.
+- At the middle of the bottom edge macOS draws the account's picture and the password field. A meter or a label that belongs there sits 180 points up, which is meant to clear them. That it does has not been confirmed.
 - The meter of an edge that scrubs carries the edge's symbol there, and not the player's mark. How far the track has got still shows.
 
 macOS stacks its spaces by a level of their own, and a window's own level only counts inside its space. The desktop and full-screen apps are at 0 and the lock screen is at 300, so no window level is high enough. Knurl keeps a second panel for the lock screen in a space of its own at 400, made when an overlay is first wanted there. Two things are read back from the window server: the level the space got, and the space the window ended up in. If either differs from what was asked for, the overlay counts as refused. What the calls that show and hide the space return is kept for the developer build's journal and not acted on. If this macOS lacks one of the calls, or will not have such a space, the overlay stays behind the lock screen and nothing else changes.
@@ -317,5 +317,5 @@ Once the display is dark the motion sensor is off and a tap on the case is not h
 | Activation distance | How far a finger must travel along the edge before the slide takes over | 3 mm |
 | Slide mode | Relative (grab anywhere, the level moves by how far you slide) or absolute (where you touch is the level, or the place in the track) | Relative |
 | Player | Which player an edge scrubs through: the one the rules above pick, or always the same one | Automatic |
-| Video in other apps | Whether a slide presses an app's own arrow keys while a video plays in it, one switch for each app | Off |
+| Video in other apps | Whether a slide moves a video in an app, by the seek bar of its page or by the app's own arrow keys, one switch for each app | Off |
 | Corner taps | Single or double | Double |

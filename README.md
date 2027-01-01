@@ -110,7 +110,7 @@ Corners and taps on the case have rules of their own, and one gesture never runs
 
 ## Install
 
-1. Download `Knurl-0.1.0.dmg` from the [latest release](https://github.com/shameer5/knurl/releases/latest). It is built for Apple silicon.
+1. Download `Knurl-0.2.0.dmg` from the [latest release](https://github.com/shameer5/knurl/releases/latest). It is built for Apple silicon.
 2. Drag Knurl to Applications and open it. It has no Dock icon: look for the trackpad glyph in the menu bar. A short tour starts the first time.
 3. The disk image is not notarized, because notarization needs a paid Apple Developer ID, so Gatekeeper blocks the first launch. To allow it:
    - macOS 14: right-click the app and choose Open.
@@ -122,7 +122,7 @@ An app you [build yourself](#build-it-yourself) opens without that step.
 
 When a newer version is out, the menu bar icon gets a dot and its menu reads Update Available. A click opens the release page. Download the new disk image and replace the app in Applications: Knurl installs nothing by itself.
 
-From 0.2.0 on every release is signed with one certificate, the project's own, so that macOS takes a new version for the same app, Accessibility stays granted and the players you connected stay connected. Nobody has updated from one signed release to the next yet, so that is still to be seen. 0.1.0 was ad-hoc signed: coming from it, Accessibility has to be granted once more (Settings, General, **Grant access** clears the old entry and asks afresh). After every update expect Gatekeeper to ask as it did the first time, because no release is notarized, and unlocking with a tap has to be switched on again, which asks for the password: the new version cannot read the one that the old version saved, so it removes it and switches unlocking off.
+From 0.2.0 on every release is signed with one certificate, the project's own, so that macOS takes a new version for the same app, Accessibility stays granted and the players you connected stay connected. On one Mac, a newer test copy signed that way kept Accessibility when it took the place of an older one. Nobody has updated from one signed release to the next yet, and that connected players stay connected has not been confirmed. 0.1.0 was ad-hoc signed: coming from it, Accessibility has to be granted once more (Settings, General, **Grant access** clears the old entry and asks afresh). After every update expect Gatekeeper to ask as it did the first time, because no release is notarized, and unlocking with a tap has to be switched on again, which asks for the password: the new version cannot read the one that the old version saved, so it removes it and switches unlocking off.
 
 ## Permissions and privacy
 
@@ -181,11 +181,12 @@ The pictures on this page are drawn by the app itself, off screen, where Liquid 
 
 ## Status and limits
 
-Version 0.1.0, and early. Knurl has been built and used on one Mac so far: a MacBook Air (13-inch, M4) on macOS 26.
+Version 0.2.0, and early. Knurl has been built and used on one Mac so far: a MacBook Air (13-inch, M4) on macOS 26.
 
 - **Private frameworks.** Touches, haptics, display brightness, the keyboard backlight and the overlay in front of the lock screen come from frameworks Apple does not document. Knurl therefore cannot go on the Mac App Store, and a macOS update may break it.
 - **Not notarized, not sandboxed.** Releases from 0.2.0 on are signed with the project's own certificate, not one of Apple's. 0.1.0 is ad-hoc signed.
-- **Not proven yet:** scrubbing with a real player, moving a video in a browser or in IINA, brightness on a monitor that is not Apple's, the look on macOS 14 and 15, and Intel Macs.
+- **Tried by hand on that Mac and nowhere else:** scrubbing Spotify, Music and QuickTime Player, and a video in Safari, Chrome, Arc and Dia.
+- **Not proven yet:** scrubbing TV or VLC, a video in Edge, Brave, Firefox or IINA, brightness on a monitor that is not Apple's, the look on macOS 14 and 15, and Intel Macs.
 - **Not new.** BetterTouchTool offers edge-slide gestures among much else. Knurl is a small, focused take on the idea.
 
 [Limitations](docs/limitations.md) has the full list, and what still needs a real hand or a real device.
